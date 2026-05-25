@@ -11,6 +11,7 @@ type KanbanColumnProps = {
   onRename: (columnId: string, title: string) => void;
   onAddCard: (columnId: string, title: string, details: string) => void;
   onDeleteCard: (columnId: string, cardId: string) => void;
+  isOver: boolean;
 };
 
 export const KanbanColumn = ({
@@ -19,8 +20,9 @@ export const KanbanColumn = ({
   onRename,
   onAddCard,
   onDeleteCard,
+  isOver,
 }: KanbanColumnProps) => {
-  const { setNodeRef, isOver } = useDroppable({ id: column.id });
+  const { setNodeRef } = useDroppable({ id: column.id });
 
   return (
     <section
