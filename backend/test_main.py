@@ -248,6 +248,12 @@ def test_move_card_unauthenticated(client):
     assert client.put("/api/board/cards/1/move", json={"column_id": 1, "position": 0}).status_code == 401
 
 
+def test_move_card_negative_position_rejected(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    card = authed_client.post("/api/board/cards", json={"column_id": col_id, "title": "X", "details": ""}).json()
+    assert authed_client.put(f"/api/board/cards/{card['id']}/move", json={"column_id": col_id, "position": -1}).status_code == 422
+
+
 # --- AI ping ---
 
 @pytest.mark.skipif(not os.getenv("OPENROUTER_API_KEY"), reason="OPENROUTER_API_KEY not set")
@@ -261,6 +267,21 @@ def test_ai_ping(client):
 
 def test_chat_unauthenticated(client):
     assert client.post("/api/chat", json={"message": "hi", "history": []}).status_code == 401
+
+
+def test_chat_invalid_op_not_marked_updated(authed_client, monkeypatch):
+    import httpx as _httpx
+
+    class _Resp:
+        def raise_for_status(self): pass
+        def json(self):
+            return {"choices": [{"message": {"content": '{"reply": "done", "board_update": {"operations": [{"type": "move_card", "card_id": 99999, "column_id": 99999, "position": 0}]}}'}}]}
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(_httpx, "post", lambda *a, **kw: _Resp())
+
+    data = authed_client.post("/api/chat", json={"message": "hi", "history": []}).json()
+    assert data["board_updated"] is False
 
 
 def test_chat_malformed_ai_response(authed_client, monkeypatch):

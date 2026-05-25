@@ -22,4 +22,4 @@ COPY --from=frontend-builder /frontend/out ./static
 RUN mkdir -p /data
 
 EXPOSE 8000
-CMD ["uv", "run", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]
+CMD ["uv", "run", "--no-dev", "uvicorn", "main:app", "--host", "0.0.0.0", "--port", "8000"]

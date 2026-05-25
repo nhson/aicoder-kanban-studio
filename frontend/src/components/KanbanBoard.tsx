@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   DndContext,
   DragOverlay,
@@ -26,13 +26,15 @@ import {
   updateCard as apiUpdateCard,
   deleteCard as apiDeleteCard,
   moveCard as apiMoveCard,
+  ApiError,
 } from "@/lib/api";
 
 interface Props {
   onLogout: () => void;
+  onSessionExpired: () => void;
 }
 
-export const KanbanBoard = ({ onLogout }: Props) => {
+export const KanbanBoard = ({ onLogout, onSessionExpired }: Props) => {
   const [board, setBoard] = useState<BoardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +45,14 @@ export const KanbanBoard = ({ onLogout }: Props) => {
   const showError = (msg: string) => {
     setError(msg);
     setTimeout(() => setError(null), 5000);
+  };
+
+  const handleApiError = (e: unknown, msg: string) => {
+    if (e instanceof ApiError && e.status === 401) {
+      onSessionExpired();
+    } else {
+      showError(msg);
+    }
   };
 
   const handleBoardUpdate = async () => {
@@ -60,13 +70,19 @@ export const KanbanBoard = ({ onLogout }: Props) => {
       .finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => {
+    return () => {
+      if (renameTimerRef.current) clearTimeout(renameTimerRef.current);
+    };
+  }, []);
+
   const sensors = useSensors(
     useSensor(PointerSensor, {
       activationConstraint: { distance: 6 },
     })
   );
 
-  const cardsById = useMemo(() => board?.cards ?? {}, [board]);
+  const cardsById = board?.cards ?? {};
 
   // Prefer cards over columns when both are under the pointer; fall back to
   // center distance so drops on empty columns are always detected.
@@ -114,8 +130,8 @@ export const KanbanBoard = ({ onLogout }: Props) => {
     const newColumn = newColumns.find((col) => col.cardIds.includes(activeId));
     if (newColumn) {
       const position = newColumn.cardIds.indexOf(activeId);
-      apiMoveCard(activeId, newColumn.id, position).catch(() =>
-        showError("Failed to save card position.")
+      apiMoveCard(activeId, newColumn.id, position).catch((e) =>
+        handleApiError(e, "Failed to save card position.")
       );
     }
   };
@@ -133,8 +149,8 @@ export const KanbanBoard = ({ onLogout }: Props) => {
     );
     if (renameTimerRef.current) clearTimeout(renameTimerRef.current);
     renameTimerRef.current = setTimeout(() => {
-      apiRenameColumn(columnId, title).catch(() =>
-        showError("Failed to save column name.")
+      apiRenameColumn(columnId, title).catch((e) =>
+        handleApiError(e, "Failed to save column name.")
       );
     }, 500);
   };
@@ -159,26 +175,22 @@ export const KanbanBoard = ({ onLogout }: Props) => {
           ),
         };
       });
-    } catch {
-      showError("Failed to add card.");
+    } catch (e) {
+      handleApiError(e, "Failed to add card.");
     }
   };
 
   const handleUpdateCard = async (cardId: string, title: string, details: string) => {
-    setBoard((prev) => {
-      if (!prev) return null;
-      return {
-        ...prev,
-        cards: {
-          ...prev.cards,
-          [cardId]: { ...prev.cards[cardId], title, details },
-        },
-      };
+    const prev = board?.cards[cardId];
+    setBoard((b) => {
+      if (!b) return null;
+      return { ...b, cards: { ...b.cards, [cardId]: { ...b.cards[cardId], title, details } } };
     });
     try {
       await apiUpdateCard(cardId, title, details);
-    } catch {
-      showError("Failed to update card.");
+    } catch (e) {
+      if (prev) setBoard((b) => b ? { ...b, cards: { ...b.cards, [cardId]: prev } } : null);
+      handleApiError(e, "Failed to update card.");
     }
   };
 
@@ -199,8 +211,8 @@ export const KanbanBoard = ({ onLogout }: Props) => {
           ),
         };
       });
-    } catch {
-      showError("Failed to delete card.");
+    } catch (e) {
+      handleApiError(e, "Failed to delete card.");
     }
   };
 

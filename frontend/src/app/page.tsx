@@ -20,9 +20,11 @@ export default function Home() {
     setAuthStatus("unauthenticated");
   };
 
+  const handleSessionExpired = () => setAuthStatus("unauthenticated");
+
   if (authStatus === "loading") return null;
   if (authStatus === "unauthenticated") {
     return <LoginPage onLoginSuccess={() => setAuthStatus("authenticated")} />;
   }
-  return <KanbanBoard onLogout={handleLogout} />;
+  return <KanbanBoard onLogout={handleLogout} onSessionExpired={handleSessionExpired} />;
 }

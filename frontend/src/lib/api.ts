@@ -1,5 +1,11 @@
 import type { BoardData } from "@/lib/kanban";
 
+export class ApiError extends Error {
+  constructor(public status: number) {
+    super(String(status));
+  }
+}
+
 export interface ApiCard {
   id: number;
   title: string;
@@ -38,7 +44,7 @@ export function apiBoardToState(api: ApiBoard): BoardData {
 
 async function apiFetch(path: string, options?: RequestInit): Promise<Response> {
   const res = await fetch(path, options);
-  if (!res.ok) throw new Error(String(res.status));
+  if (!res.ok) throw new ApiError(res.status);
   return res;
 }
 
@@ -46,8 +52,8 @@ export async function getBoard(): Promise<ApiBoard> {
   return (await apiFetch("/api/board")).json();
 }
 
-const colNum = (columnId: string) => columnId.slice(4); // "col-1" → "1"
-const cardNum = (cardId: string) => cardId.slice(5);    // "card-42" → "42"
+const colNum = (columnId: string) => columnId.replace(/^col-/, "");
+const cardNum = (cardId: string) => cardId.replace(/^card-/, "");
 
 export async function renameColumn(columnId: string, title: string): Promise<void> {
   await apiFetch(`/api/board/columns/${colNum(columnId)}`, {

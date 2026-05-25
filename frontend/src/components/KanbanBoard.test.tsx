@@ -26,13 +26,13 @@ afterEach(() => {
 describe("KanbanBoard", () => {
   it("renders five columns", async () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation(() => makeResponse(mockBoard)));
-    render(<KanbanBoard onLogout={vi.fn()} />);
+    render(<KanbanBoard onLogout={vi.fn()} onSessionExpired={vi.fn()} />);
     expect(await screen.findAllByTestId(/column-/i)).toHaveLength(5);
   });
 
   it("renames a column", async () => {
     vi.stubGlobal("fetch", vi.fn().mockImplementation(() => makeResponse(mockBoard)));
-    render(<KanbanBoard onLogout={vi.fn()} />);
+    render(<KanbanBoard onLogout={vi.fn()} onSessionExpired={vi.fn()} />);
     const columns = await screen.findAllByTestId(/column-/i);
     const input = within(columns[0]).getByLabelText("Column title");
     await userEvent.clear(input);
@@ -51,7 +51,7 @@ describe("KanbanBoard", () => {
         return makeResponse(null);
       })
     );
-    render(<KanbanBoard onLogout={vi.fn()} />);
+    render(<KanbanBoard onLogout={vi.fn()} onSessionExpired={vi.fn()} />);
     const columns = await screen.findAllByTestId(/column-/i);
     const column = columns[0];
 

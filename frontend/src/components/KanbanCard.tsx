@@ -30,7 +30,7 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
   };
 
   const saveEdit = () => {
-    onUpdate(card.id, editTitle.trim() || card.title, editDetails);
+    onUpdate(card.id, editTitle.trim() || card.title, editDetails.trim());
     setIsEditing(false);
   };
 
