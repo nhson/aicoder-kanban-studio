@@ -1,3 +1,5 @@
+import os
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -244,3 +246,80 @@ def test_move_card_invalid_column(authed_client):
 
 def test_move_card_unauthenticated(client):
     assert client.put("/api/board/cards/1/move", json={"column_id": 1, "position": 0}).status_code == 401
+
+
+# --- AI ping ---
+
+@pytest.mark.skipif(not os.getenv("OPENROUTER_API_KEY"), reason="OPENROUTER_API_KEY not set")
+def test_ai_ping(client):
+    response = client.get("/api/ai/ping")
+    assert response.status_code == 200
+    assert "4" in response.text
+
+
+# --- Chat ---
+
+def test_chat_unauthenticated(client):
+    assert client.post("/api/chat", json={"message": "hi", "history": []}).status_code == 401
+
+
+def test_chat_malformed_ai_response(authed_client, monkeypatch):
+    import httpx as _httpx
+
+    class _Resp:
+        def raise_for_status(self): pass
+        def json(self):
+            return {"choices": [{"message": {"content": "not json {"}}]}
+
+    monkeypatch.setenv("OPENROUTER_API_KEY", "test-key")
+    monkeypatch.setattr(_httpx, "post", lambda *a, **kw: _Resp())
+
+    data = authed_client.post("/api/chat", json={"message": "hi", "history": []}).json()
+    assert "reply" in data
+    assert data["board_updated"] is False
+
+
+@pytest.mark.skipif(not os.getenv("OPENROUTER_API_KEY"), reason="OPENROUTER_API_KEY not set")
+def test_chat_general_reply(authed_client):
+    data = authed_client.post("/api/chat", json={"message": "Hello!", "history": []}).json()
+    assert isinstance(data["reply"], str)
+    assert len(data["reply"]) > 0
+    assert "board_updated" in data
+
+
+@pytest.mark.skipif(not os.getenv("OPENROUTER_API_KEY"), reason="OPENROUTER_API_KEY not set")
+def test_chat_creates_card(authed_client):
+    cols = authed_client.get("/api/board").json()["columns"]
+    backlog = next(c for c in cols if c["title"] == "Backlog")
+    data = authed_client.post("/api/chat", json={
+        "message": f"Create a card titled 'Test Task' in column id {backlog['id']} (Backlog)",
+        "history": [],
+    }).json()
+    assert data["board_updated"] is True
+    titles = [
+        c["title"]
+        for col in authed_client.get("/api/board").json()["columns"]
+        for c in col["cards"]
+    ]
+    assert "Test Task" in titles
+
+
+@pytest.mark.skipif(not os.getenv("OPENROUTER_API_KEY"), reason="OPENROUTER_API_KEY not set")
+def test_chat_moves_card(authed_client):
+    cols = authed_client.get("/api/board").json()["columns"]
+    src_id = cols[0]["id"]
+    card = authed_client.post(
+        "/api/board/cards", json={"column_id": src_id, "title": "Mover", "details": ""}
+    ).json()
+    done = next(c for c in cols if c["title"] == "Done")
+    data = authed_client.post("/api/chat", json={
+        "message": f"Move card id {card['id']} ('Mover') to column id {done['id']} (Done) at position 0",
+        "history": [],
+    }).json()
+    assert data["board_updated"] is True
+    done_cards = next(
+        c["cards"]
+        for c in authed_client.get("/api/board").json()["columns"]
+        if c["title"] == "Done"
+    )
+    assert any(c["id"] == card["id"] for c in done_cards)

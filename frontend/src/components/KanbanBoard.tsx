@@ -16,6 +16,7 @@ import {
 } from "@dnd-kit/core";
 import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
+import { AIChatWidget } from "@/components/AIChatWidget";
 import { moveCard, type BoardData } from "@/lib/kanban";
 import {
   apiBoardToState,
@@ -42,6 +43,14 @@ export const KanbanBoard = ({ onLogout }: Props) => {
   const showError = (msg: string) => {
     setError(msg);
     setTimeout(() => setError(null), 5000);
+  };
+
+  const handleBoardUpdate = async () => {
+    try {
+      setBoard(apiBoardToState(await getBoard()));
+    } catch {
+      showError("Failed to refresh board after AI update.");
+    }
   };
 
   useEffect(() => {
@@ -304,6 +313,8 @@ export const KanbanBoard = ({ onLogout }: Props) => {
             ) : null}
           </DragOverlay>
         </DndContext>
+
+        <AIChatWidget onBoardUpdate={handleBoardUpdate} />
       </main>
     </div>
   );

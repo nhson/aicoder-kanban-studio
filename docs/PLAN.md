@@ -115,7 +115,7 @@ Design and document the SQLite schema. Get sign-off before implementing.
 - [x] Schema must support: multiple users (future-proof), one board per user (MVP), columns with order, cards with order within column, card title and details
 - [x] Define schema as SQLite `CREATE TABLE` statements
 - [x] Document migration strategy (create-if-not-exists for MVP)
-- [ ] Get user approval of schema
+- [x] Get user approval of schema
 
 ### Proposed Schema (subject to approval)
 ```sql
@@ -227,11 +227,11 @@ Replace in-memory frontend state with real API calls. Kanban is now fully persis
 Verify OpenRouter API connectivity from the backend.
 
 ### Steps
-- [ ] Add `OPENROUTER_API_KEY` to `.env` and document in `.env.example`
-- [ ] Add `GET /api/ai/ping` endpoint that sends "What is 2+2?" to OpenRouter using model `openai/gpt-oss-120b`
-- [ ] Return the AI's response as plain text
-- [ ] Write backend test that calls the real OpenRouter API and verifies a numeric answer is returned
-- [ ] Confirm API key is loaded from environment variable (not hardcoded)
+- [x] Add `OPENROUTER_API_KEY` to `.env` and document in `.env.example`
+- [x] Add `GET /api/ai/ping` endpoint that sends "What is 2+2?" to OpenRouter using model `openai/gpt-oss-120b`
+- [x] Return the AI's response as plain text
+- [x] Write backend test that calls the real OpenRouter API and verifies a numeric answer is returned
+- [x] Confirm API key is loaded from environment variable (not hardcoded)
 
 ### Tests
 - `GET /api/ai/ping` returns a 200 response containing "4" (or equivalent)
@@ -248,14 +248,14 @@ Verify OpenRouter API connectivity from the backend.
 Extend the AI call to include the full board state and conversation history. AI responds with structured output that can optionally modify the board.
 
 ### Steps
-- [ ] Define a Pydantic response schema for AI output: `{ "reply": str, "board_update": BoardData | None }`
-- [ ] Add `POST /api/chat` endpoint accepting `{ "message": str, "history": [{"role": str, "content": str}] }`
-- [ ] Build the system prompt: include full board JSON, explain the AI can optionally return a board update
-- [ ] Call OpenRouter with structured output schema enforced
-- [ ] If `board_update` is present, apply the changes to the database
-- [ ] Return `{ "reply": str, "board_updated": bool }` to the frontend
-- [ ] Write backend tests: AI replies to a message, AI creates a card when asked, AI moves a card when asked
-- [ ] Test with real OpenRouter calls (integration tests)
+- [x] Define a Pydantic response schema for AI output: `{ "reply": str, "board_update": BoardData | None }`
+- [x] Add `POST /api/chat` endpoint accepting `{ "message": str, "history": [{"role": str, "content": str}] }`
+- [x] Build the system prompt: include full board JSON, explain the AI can optionally return a board update
+- [x] Call OpenRouter with structured output schema enforced
+- [x] If `board_update` is present, apply the changes to the database
+- [x] Return `{ "reply": str, "board_updated": bool }` to the frontend
+- [x] Write backend tests: AI replies to a message, AI creates a card when asked, AI moves a card when asked
+- [x] Test with real OpenRouter calls (integration tests)
 
 ### Tests
 - `POST /api/chat` with a general message returns a text reply with no board update
@@ -272,29 +272,65 @@ Extend the AI call to include the full board state and conversation history. AI 
 
 ---
 
-## Part 10: AI Chat Sidebar UI
+## Part 10: AI Chat UI
 
-Add a sidebar chat widget that lets users talk to the AI and see board updates reflected live.
+Add a chat widget that lets users talk to the AI and see board updates reflected live. Initially implemented as a sidebar, later replaced by the floating widget (see Enhancement below).
 
 ### Steps
-- [ ] Add sidebar layout to `KanbanBoard.tsx`: collapsible panel on the right
-- [ ] Create `AIChatSidebar.tsx` component with message history and text input
-- [ ] On send, call `POST /api/chat` with the message and conversation history
-- [ ] Display AI reply in the chat thread
-- [ ] If `board_updated: true` in response, re-fetch the board from `GET /api/board` and update state
-- [ ] Show a subtle indicator when the AI is updating the board
-- [ ] Style the sidebar using the project color scheme (accent yellow, blue primary, etc.)
-- [ ] Write frontend unit tests for `AIChatSidebar` component (send message, display reply, loading state)
-- [ ] Write E2E test: open sidebar, ask AI to create a card, verify card appears on board
+- [x] Create chat component with message history, input, send button, and loading state
+- [x] On send, call `POST /api/chat` with the message and conversation history
+- [x] Display AI reply in the chat thread
+- [x] If `board_updated: true` in response, re-fetch the board from `GET /api/board` and update state
+- [x] Show "Thinking..." indicator while waiting for AI response
+- [x] Style using the project color scheme (accent yellow, blue primary, etc.)
+- [x] Write frontend unit tests for chat component (send message, display reply, loading state, board update callback)
+- [x] **Superseded by Enhancement:** sidebar layout replaced with floating widget (`AIChatWidget.tsx`)
+- [ ] Write E2E test: open chat widget (FAB), ask AI to create a card, verify card appears on board *(deferred to Playwright UAT session)*
 
 ### Tests
 - Typing a message and submitting shows the message in the chat thread
 - AI reply appears after the loading state
 - If the AI updates the board, cards/columns change without a manual reload
-- Closing and reopening the sidebar preserves conversation history (within the session)
+- Closing and reopening the widget preserves conversation history (within the session)
 
 ### Success Criteria
-- Chat sidebar is visually polished and matches the color scheme
+- Chat widget is visually polished and matches the color scheme
 - Users can have a natural multi-turn conversation with the AI
 - AI-driven board changes appear immediately on the board
 - No regressions in manual drag-drop or card editing
+
+---
+
+## Enhancement: AI Chat Floating UI
+
+Replace the sidebar panel with a floating chat widget — consistent with modern AI assistant UIs (ChatGPT, Claude, Intercom). The board always occupies full width; the chat floats as an overlay.
+
+### Motivation
+The sidebar layout reserves horizontal space and competes with the Kanban columns. A floating widget keeps the board fully visible at all times and matches user expectations for AI assistants.
+
+### Steps
+- [x] Remove sidebar flex layout from `KanbanBoard.tsx` (board is always full width)
+- [x] Remove the "AI" toggle button from the header
+- [x] Add a floating action button (FAB) fixed to the bottom-right corner: circular, accent yellow, chat bubble icon
+- [x] Rename `AIChatSidebar.tsx` → `AIChatWidget.tsx`; change layout to a fixed floating panel (bottom-right, above FAB)
+- [x] Floating panel dimensions: ~380px wide, ~520px tall, with `fixed bottom-20 right-6` positioning
+- [x] Panel opens/closes via FAB click; animate with CSS transition (scale + opacity)
+- [x] Component stays mounted when closed to preserve conversation history within the session
+- [x] Add a close button (×) inside the panel header
+- [x] Update frontend unit tests: update component import and test the FAB open/close behavior
+- [x] Remove the old AI toggle button test if present
+
+### Tests
+- FAB is visible on the board at all times
+- Clicking FAB opens the chat panel
+- Clicking FAB again (or × button) closes the panel
+- Conversation history is preserved when panel is closed and reopened
+- Board columns occupy full width whether panel is open or closed
+- AI-driven board changes still appear immediately on the board
+
+### Success Criteria
+- Chat widget floats over the board without affecting layout
+- Board is always full width (5 columns visible at once)
+- FAB is accessible and visually consistent with the color scheme
+- All existing chat functionality (send, receive, board update) works unchanged
+- No regressions in drag-drop or card editing
