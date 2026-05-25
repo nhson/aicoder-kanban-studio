@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
@@ -6,15 +7,31 @@ import type { Card } from "@/lib/kanban";
 type KanbanCardProps = {
   card: Card;
   onDelete: (cardId: string) => void;
+  onUpdate: (cardId: string, title: string, details: string) => void;
 };
 
-export const KanbanCard = ({ card, onDelete }: KanbanCardProps) => {
+export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
+  const [isEditing, setIsEditing] = useState(false);
+  const [editTitle, setEditTitle] = useState(card.title);
+  const [editDetails, setEditDetails] = useState(card.details);
+
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
-    useSortable({ id: card.id });
+    useSortable({ id: card.id, disabled: isEditing });
 
   const style = {
     transform: CSS.Transform.toString(transform),
     transition,
+  };
+
+  const startEdit = () => {
+    setEditTitle(card.title);
+    setEditDetails(card.details);
+    setIsEditing(true);
+  };
+
+  const saveEdit = () => {
+    onUpdate(card.id, editTitle.trim() || card.title, editDetails);
+    setIsEditing(false);
   };
 
   return (
@@ -30,24 +47,69 @@ export const KanbanCard = ({ card, onDelete }: KanbanCardProps) => {
       {...listeners}
       data-testid={`card-${card.id}`}
     >
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <h4 className="font-display text-base font-semibold text-[var(--navy-dark)]">
-            {card.title}
-          </h4>
-          <p className="mt-2 text-sm leading-6 text-[var(--gray-text)]">
-            {card.details}
-          </p>
+      {isEditing ? (
+        <div className="flex flex-col gap-3">
+          <input
+            autoFocus
+            value={editTitle}
+            onChange={(e) => setEditTitle(e.target.value)}
+            className="w-full rounded-lg border border-[var(--stroke)] px-3 py-2 font-display text-sm font-semibold text-[var(--navy-dark)] outline-none focus:border-[var(--primary-blue)]"
+            aria-label="Card title"
+          />
+          <textarea
+            value={editDetails}
+            onChange={(e) => setEditDetails(e.target.value)}
+            rows={3}
+            className="w-full resize-none rounded-lg border border-[var(--stroke)] px-3 py-2 text-sm leading-6 text-[var(--gray-text)] outline-none focus:border-[var(--primary-blue)]"
+            aria-label="Card details"
+          />
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={saveEdit}
+              className="flex-1 rounded-xl bg-[var(--primary-blue)] px-3 py-2 text-xs font-semibold text-white transition hover:opacity-90"
+            >
+              Save
+            </button>
+            <button
+              type="button"
+              onClick={() => setIsEditing(false)}
+              className="flex-1 rounded-xl border border-[var(--stroke)] px-3 py-2 text-xs font-semibold text-[var(--gray-text)] transition hover:border-[var(--navy-dark)]"
+            >
+              Cancel
+            </button>
+          </div>
         </div>
-        <button
-          type="button"
-          onClick={() => onDelete(card.id)}
-          className="rounded-full border border-transparent px-2 py-1 text-xs font-semibold text-[var(--gray-text)] transition hover:border-[var(--stroke)] hover:text-[var(--navy-dark)]"
-          aria-label={`Delete ${card.title}`}
-        >
-          Remove
-        </button>
-      </div>
+      ) : (
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h4 className="font-display text-base font-semibold text-[var(--navy-dark)]">
+              {card.title}
+            </h4>
+            <p className="mt-2 text-sm leading-6 text-[var(--gray-text)]">
+              {card.details}
+            </p>
+          </div>
+          <div className="flex flex-col gap-1">
+            <button
+              type="button"
+              onClick={startEdit}
+              className="rounded-full border border-transparent px-2 py-1 text-xs font-semibold text-[var(--gray-text)] transition hover:border-[var(--stroke)] hover:text-[var(--navy-dark)]"
+              aria-label={`Edit ${card.title}`}
+            >
+              Edit
+            </button>
+            <button
+              type="button"
+              onClick={() => onDelete(card.id)}
+              className="rounded-full border border-transparent px-2 py-1 text-xs font-semibold text-[var(--gray-text)] transition hover:border-[var(--stroke)] hover:text-[var(--navy-dark)]"
+              aria-label={`Delete ${card.title}`}
+            >
+              Remove
+            </button>
+          </div>
+        </div>
+      )}
     </article>
   );
 };

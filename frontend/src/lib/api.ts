@@ -1,0 +1,100 @@
+import type { BoardData } from "@/lib/kanban";
+
+export interface ApiCard {
+  id: number;
+  title: string;
+  details: string;
+  position: number;
+}
+
+export interface ApiColumn {
+  id: number;
+  title: string;
+  position: number;
+  cards: ApiCard[];
+}
+
+export interface ApiBoard {
+  columns: ApiColumn[];
+}
+
+// Prefix column/card IDs so dnd-kit never sees a column id === card id
+export function apiBoardToState(api: ApiBoard): BoardData {
+  const cards: BoardData["cards"] = {};
+  const columns = api.columns.map((col) => {
+    const sorted = [...col.cards].sort((a, b) => a.position - b.position);
+    sorted.forEach((c) => {
+      const id = `card-${c.id}`;
+      cards[id] = { id, title: c.title, details: c.details };
+    });
+    return {
+      id: `col-${col.id}`,
+      title: col.title,
+      cardIds: sorted.map((c) => `card-${c.id}`),
+    };
+  });
+  return { columns, cards };
+}
+
+async function apiFetch(path: string, options?: RequestInit): Promise<Response> {
+  const res = await fetch(path, options);
+  if (!res.ok) throw new Error(String(res.status));
+  return res;
+}
+
+export async function getBoard(): Promise<ApiBoard> {
+  return (await apiFetch("/api/board")).json();
+}
+
+const colNum = (columnId: string) => columnId.slice(4); // "col-1" → "1"
+const cardNum = (cardId: string) => cardId.slice(5);    // "card-42" → "42"
+
+export async function renameColumn(columnId: string, title: string): Promise<void> {
+  await apiFetch(`/api/board/columns/${colNum(columnId)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title }),
+  });
+}
+
+export async function createCard(
+  columnId: string,
+  title: string,
+  details: string
+): Promise<ApiCard> {
+  return (
+    await apiFetch("/api/board/cards", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ column_id: Number(colNum(columnId)), title, details }),
+    })
+  ).json();
+}
+
+export async function updateCard(
+  cardId: string,
+  title: string,
+  details: string
+): Promise<void> {
+  await apiFetch(`/api/board/cards/${cardNum(cardId)}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ title, details }),
+  });
+}
+
+export async function deleteCard(cardId: string): Promise<void> {
+  await apiFetch(`/api/board/cards/${cardNum(cardId)}`, { method: "DELETE" });
+}
+
+export async function moveCard(
+  cardId: string,
+  columnId: string,
+  position: number
+): Promise<void> {
+  await apiFetch(`/api/board/cards/${cardNum(cardId)}/move`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ column_id: Number(colNum(columnId)), position }),
+  });
+}

@@ -56,7 +56,7 @@ Build and serve the NextJS app as static files via FastAPI. Kanban board visible
 - `GET /` returns 200 with HTML referencing the Kanban app
 - `GET /api/health` still returns `{"status": "ok"}`
 - All existing Vitest unit tests pass
-- All existing Playwright E2E tests pass against the served build
+- All existing Playwright E2E tests pass against the served build *(deferred to Playwright UAT session)*
 
 ### Success Criteria
 - Browser shows the full Kanban board at `http://localhost:8000`
@@ -78,7 +78,8 @@ Gate the Kanban board behind a login page with hardcoded credentials (`user` / `
 - [x] Add a logout button visible on the Kanban board
 - [x] Write backend unit tests for login (valid creds, invalid creds, logout)
 - [x] Write frontend unit tests for `LoginPage` component
-- [ ] Write E2E test: visit `/`, redirected to login, enter credentials, see board, log out, see login again
+- [x] Add `SECRET_KEY` environment variable (defaults to dev value; `.env.example` updated)
+- [ ] Write E2E test: visit `/`, redirected to login, enter credentials, see board, log out, see login again *(deferred to Playwright UAT session)*
 
 ### Tests
 - `POST /api/auth/login` with correct credentials returns session token
@@ -97,15 +98,23 @@ Gate the Kanban board behind a login page with hardcoded credentials (`user` / `
 
 ---
 
+## Bugfixes (between Parts 4 and 5)
+
+- [x] **Drag-and-drop: column highlight unreliable** — `isOver` from `useDroppable` was only `true` when the pointer was over the column background, not over cards inside it. Fixed by tracking `overColumnId` via `onDragOver` in `KanbanBoard` and passing it as a prop to `KanbanColumn`.
+- [x] **Drag-and-drop: cards could not be dropped into empty columns** — `closestCorners` collision detection picked geometrically closer cards from neighbouring columns over an empty column. Fixed by replacing `closestCorners` with a custom strategy: `pointerWithin` first (cards preferred over columns), falling back to `closestCenter`.
+- Known remaining issue: intermittent drop failures and highlight lag on fast drags — to be confirmed and addressed during Playwright UAT. See `docs/changelogs.md` for details.
+
+---
+
 ## Part 5: Database Modeling
 
 Design and document the SQLite schema. Get sign-off before implementing.
 
 ### Steps
-- [ ] Draft `docs/DATABASE.md` with proposed schema (tables, columns, types, relationships)
-- [ ] Schema must support: multiple users (future-proof), one board per user (MVP), columns with order, cards with order within column, card title and details
-- [ ] Define schema as SQLite `CREATE TABLE` statements
-- [ ] Document migration strategy (create-if-not-exists for MVP)
+- [x] Draft `docs/DATABASE.md` with proposed schema (tables, columns, types, relationships)
+- [x] Schema must support: multiple users (future-proof), one board per user (MVP), columns with order, cards with order within column, card title and details
+- [x] Define schema as SQLite `CREATE TABLE` statements
+- [x] Document migration strategy (create-if-not-exists for MVP)
 - [ ] Get user approval of schema
 
 ### Proposed Schema (subject to approval)
@@ -151,16 +160,16 @@ CREATE TABLE cards (
 Add CRUD API routes for the Kanban board. Database is created on startup if it doesn't exist.
 
 ### Steps
-- [ ] Add database init code: create SQLite file and run schema migrations on app startup
-- [ ] Seed default board (5 columns: Backlog, Discovery, In Progress, Review, Done) on first login for a new user
-- [ ] Add `GET /api/board` - returns full board state (columns and cards with positions) for the logged-in user
-- [ ] Add `PUT /api/board/columns/{id}` - rename a column
-- [ ] Add `POST /api/board/cards` - create a new card in a column
-- [ ] Add `PUT /api/board/cards/{id}` - update a card's title/details
-- [ ] Add `DELETE /api/board/cards/{id}` - delete a card
-- [ ] Add `PUT /api/board/cards/{id}/move` - move a card to a different column and/or position
-- [ ] Write comprehensive backend unit tests for every route (success and error cases)
-- [ ] Write integration tests against real SQLite DB (not mocked)
+- [x] Add database init code: create SQLite file and run schema migrations on app startup
+- [x] Seed default board (5 columns: Backlog, Discovery, In Progress, Review, Done) on first login for a new user
+- [x] Add `GET /api/board` - returns full board state (columns and cards with positions) for the logged-in user
+- [x] Add `PUT /api/board/columns/{id}` - rename a column
+- [x] Add `POST /api/board/cards` - create a new card in a column
+- [x] Add `PUT /api/board/cards/{id}` - update a card's title/details
+- [x] Add `DELETE /api/board/cards/{id}` - delete a card
+- [x] Add `PUT /api/board/cards/{id}/move` - move a card to a different column and/or position
+- [x] Write comprehensive backend unit tests for every route (success and error cases)
+- [x] Write integration tests against real SQLite DB (not mocked)
 
 ### Tests
 - `GET /api/board` returns correct board structure with columns and cards
@@ -185,17 +194,17 @@ Add CRUD API routes for the Kanban board. Database is created on startup if it d
 Replace in-memory frontend state with real API calls. Kanban is now fully persistent.
 
 ### Steps
-- [ ] Create `src/lib/api.ts` with typed fetch wrappers for all board API routes
-- [ ] Update `KanbanBoard.tsx` to load board state from `GET /api/board` on mount
-- [ ] Update `handleRenameColumn` to call `PUT /api/board/columns/{id}`
-- [ ] Update `handleAddCard` to call `POST /api/board/cards`
-- [ ] Update card edit (title/details) to call `PUT /api/board/cards/{id}`
-- [ ] Update `handleDeleteCard` to call `DELETE /api/board/cards/{id}`
-- [ ] Update `handleDragEnd` to call `PUT /api/board/cards/{id}/move`
-- [ ] Add loading state while board data is fetched
-- [ ] Add error handling for failed API calls (show error message, don't silently fail)
-- [ ] Update frontend unit tests to mock `api.ts` calls
-- [ ] Write E2E tests: create card, reload page, card still exists; drag card, reload, position persists
+- [x] Create `src/lib/api.ts` with typed fetch wrappers for all board API routes
+- [x] Update `KanbanBoard.tsx` to load board state from `GET /api/board` on mount
+- [x] Update `handleRenameColumn` to call `PUT /api/board/columns/{id}`
+- [x] Update `handleAddCard` to call `POST /api/board/cards`
+- [x] Update card edit (title/details) to call `PUT /api/board/cards/{id}`
+- [x] Update `handleDeleteCard` to call `DELETE /api/board/cards/{id}`
+- [x] Update `handleDragEnd` to call `PUT /api/board/cards/{id}/move`
+- [x] Add loading state while board data is fetched
+- [x] Add error handling for failed API calls (show error message, don't silently fail)
+- [x] Update frontend unit tests to mock `api.ts` calls
+- [ ] Write E2E tests: create card, reload page, card still exists; drag card, reload, position persists *(deferred to Playwright UAT session)*
 
 ### Tests
 - Board loads from API on page load
