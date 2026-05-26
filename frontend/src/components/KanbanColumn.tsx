@@ -2,7 +2,7 @@ import { useState } from "react";
 import clsx from "clsx";
 import { useDroppable } from "@dnd-kit/core";
 import { SortableContext, verticalListSortingStrategy } from "@dnd-kit/sortable";
-import type { Card, Column, Priority } from "@/lib/kanban";
+import type { Card, Column, Label, Priority } from "@/lib/kanban";
 import { KanbanCard } from "@/components/KanbanCard";
 import { NewCardForm } from "@/components/NewCardForm";
 
@@ -14,6 +14,9 @@ type KanbanColumnProps = {
   onDeleteCard: (columnId: string, cardId: string) => void;
   onUpdateCard: (cardId: string, title: string, details: string, priority: Priority, dueDate: string | null, storyPoints: number | null) => void;
   onDeleteColumn?: (columnId: string) => void;
+  onAssignLabel?: (cardId: string, labelId: number) => void;
+  onUnassignLabel?: (cardId: string, labelId: number) => void;
+  boardLabels?: Label[];
   isOver: boolean;
   canDelete?: boolean;
 };
@@ -26,6 +29,9 @@ export const KanbanColumn = ({
   onDeleteCard,
   onUpdateCard,
   onDeleteColumn,
+  onAssignLabel,
+  onUnassignLabel,
+  boardLabels = [],
   isOver,
   canDelete = false,
 }: KanbanColumnProps) => {
@@ -79,8 +85,11 @@ export const KanbanColumn = ({
             <KanbanCard
               key={card.id}
               card={card}
+              boardLabels={boardLabels}
               onDelete={(cardId) => onDeleteCard(column.id, cardId)}
               onUpdate={onUpdateCard}
+              onAssignLabel={onAssignLabel}
+              onUnassignLabel={onUnassignLabel}
             />
           ))}
         </SortableContext>

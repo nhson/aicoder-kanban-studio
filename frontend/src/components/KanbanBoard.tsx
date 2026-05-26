@@ -18,7 +18,10 @@ import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
 import { AIChatWidget } from "@/components/AIChatWidget";
 import { BoardSidebar } from "@/components/BoardSidebar";
-import { moveCard, type BoardData } from "@/lib/kanban";
+import { FilterBar, type FilterState } from "@/components/FilterBar";
+import { BoardStats } from "@/components/BoardStats";
+import { LabelManager } from "@/components/LabelManager";
+import { moveCard, type BoardData, type Label } from "@/lib/kanban";
 import {
   apiBoardToState,
   getBoard,
@@ -33,6 +36,10 @@ import {
   moveCard as apiMoveCard,
   addColumn as apiAddColumn,
   deleteColumn as apiDeleteColumn,
+  assignLabel as apiAssignLabel,
+  unassignLabel as apiUnassignLabel,
+  createLabel as apiCreateLabel,
+  deleteLabel as apiDeleteLabel,
   ApiError,
   type ApiBoardSummary,
 } from "@/lib/api";
@@ -44,10 +51,64 @@ interface Props {
   username: string;
 }
 
+function isOverdue(due: string | null): boolean {
+  if (!due) return false;
+  return new Date(due) < new Date(new Date().toDateString());
+}
+
+function applyFilters(board: BoardData, filters: FilterState): BoardData {
+  const hasFilter =
+    filters.search !== "" ||
+    filters.priority !== "all" ||
+    filters.labelId !== null ||
+    filters.showOverdueOnly;
+  if (!hasFilter) return board;
+
+  const visibleIds = new Set(
+    Object.values(board.cards)
+      .filter((card) => {
+        if (filters.search) {
+          const q = filters.search.toLowerCase();
+          if (
+            !card.title.toLowerCase().includes(q) &&
+            !card.details.toLowerCase().includes(q)
+          )
+            return false;
+        }
+        if (filters.priority !== "all" && card.priority !== filters.priority)
+          return false;
+        if (
+          filters.labelId !== null &&
+          !card.labels.some((l) => l.id === filters.labelId)
+        )
+          return false;
+        if (filters.showOverdueOnly && !isOverdue(card.due_date)) return false;
+        return true;
+      })
+      .map((c) => c.id)
+  );
+
+  return {
+    ...board,
+    columns: board.columns.map((col) => ({
+      ...col,
+      cardIds: col.cardIds.filter((id) => visibleIds.has(id)),
+    })),
+  };
+}
+
 export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => {
   const [boards, setBoards] = useState<ApiBoardSummary[]>([]);
   const [activeBoardId, setActiveBoardId] = useState<number | null>(null);
   const [board, setBoard] = useState<BoardData | null>(null);
+  const [boardLabels, setBoardLabels] = useState<Label[]>([]);
+  const [showLabelManager, setShowLabelManager] = useState(false);
+  const [filters, setFilters] = useState<FilterState>({
+    search: "",
+    priority: "all",
+    labelId: null,
+    showOverdueOnly: false,
+  });
   const [loading, setLoading] = useState(true);
   const [boardLoading, setBoardLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -68,7 +129,6 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
     }
   };
 
-  // Load boards list on mount
   useEffect(() => {
     listBoards()
       .then((bs) => {
@@ -79,12 +139,14 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
       .finally(() => setLoading(false));
   }, []);
 
-  // Load board data when active board changes
   useEffect(() => {
     if (activeBoardId === null) return;
     setBoardLoading(true);
     getBoard(activeBoardId)
-      .then((api) => setBoard(apiBoardToState(api)))
+      .then((api) => {
+        setBoard(apiBoardToState(api));
+        setBoardLabels(api.labels ?? []);
+      })
       .catch((e) => handleApiError(e, "Failed to load board."))
       .finally(() => setBoardLoading(false));
   }, [activeBoardId]);
@@ -98,8 +160,9 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
   const handleBoardUpdate = async () => {
     if (activeBoardId === null) return;
     try {
-      setBoard(apiBoardToState(await getBoard(activeBoardId)));
-      // Refresh card count in sidebar
+      const api = await getBoard(activeBoardId);
+      setBoard(apiBoardToState(api));
+      setBoardLabels(api.labels ?? []);
       const updated = await listBoards();
       setBoards(updated);
     } catch {
@@ -110,6 +173,8 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
   const handleSelectBoard = (id: number) => {
     setActiveBoardId(id);
     setBoard(null);
+    setBoardLabels([]);
+    setFilters({ search: "", priority: "all", labelId: null, showOverdueOnly: false });
   };
 
   const handleCreateBoard = async (name: string) => {
@@ -143,6 +208,76 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
       }
     } catch (e) {
       handleApiError(e, "Failed to delete board.");
+    }
+  };
+
+  const handleAssignLabel = async (cardId: string, labelId: number) => {
+    try {
+      await apiAssignLabel(cardId, labelId);
+      const label = boardLabels.find((l) => l.id === labelId);
+      if (!label) return;
+      setBoard((b) => {
+        if (!b) return null;
+        const card = b.cards[cardId];
+        if (!card || card.labels.some((l) => l.id === labelId)) return b;
+        return {
+          ...b,
+          cards: {
+            ...b.cards,
+            [cardId]: { ...card, labels: [...card.labels, label] },
+          },
+        };
+      });
+    } catch (e) {
+      handleApiError(e, "Failed to assign label.");
+    }
+  };
+
+  const handleUnassignLabel = async (cardId: string, labelId: number) => {
+    try {
+      await apiUnassignLabel(cardId, labelId);
+      setBoard((b) => {
+        if (!b) return null;
+        const card = b.cards[cardId];
+        if (!card) return b;
+        return {
+          ...b,
+          cards: {
+            ...b.cards,
+            [cardId]: { ...card, labels: card.labels.filter((l) => l.id !== labelId) },
+          },
+        };
+      });
+    } catch (e) {
+      handleApiError(e, "Failed to unassign label.");
+    }
+  };
+
+  const handleCreateLabel = async (name: string, color: string) => {
+    try {
+      const newLabel = await apiCreateLabel(name, color, activeBoardId ?? undefined);
+      setBoardLabels((ls) => [...ls, newLabel]);
+    } catch (e) {
+      handleApiError(e, "Failed to create label.");
+    }
+  };
+
+  const handleDeleteLabel = async (id: number) => {
+    try {
+      await apiDeleteLabel(id);
+      setBoardLabels((ls) => ls.filter((l) => l.id !== id));
+      setBoard((b) => {
+        if (!b) return null;
+        const newCards = Object.fromEntries(
+          Object.entries(b.cards).map(([key, card]) => [
+            key,
+            { ...card, labels: card.labels.filter((l) => l.id !== id) },
+          ])
+        );
+        return { ...b, cards: newCards };
+      });
+    } catch (e) {
+      handleApiError(e, "Failed to delete label.");
     }
   };
 
@@ -231,7 +366,10 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
         prev
           ? {
               ...prev,
-              columns: [...prev.columns, { id: newColId, title: apiCol.title, cardIds: [] }],
+              columns: [
+                ...prev.columns,
+                { id: newColId, title: apiCol.title, cardIds: [] },
+              ],
             }
           : null
       );
@@ -245,7 +383,8 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
       await apiDeleteColumn(columnId);
       setBoard((prev) => {
         if (!prev) return null;
-        const removedCardIds = prev.columns.find((c) => c.id === columnId)?.cardIds ?? [];
+        const removedCardIds =
+          prev.columns.find((c) => c.id === columnId)?.cardIds ?? [];
         const { ...restCards } = prev.cards;
         removedCardIds.forEach((id) => delete restCards[id]);
         return {
@@ -259,10 +398,24 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
     }
   };
 
-  const handleAddCard = async (columnId: string, title: string, details: string, priority: Priority = "none", dueDate: string | null = null, storyPoints: number | null = null) => {
+  const handleAddCard = async (
+    columnId: string,
+    title: string,
+    details: string,
+    priority: Priority = "none",
+    dueDate: string | null = null,
+    storyPoints: number | null = null
+  ) => {
     if (!board) return;
     try {
-      const apiCard = await apiCreateCard(columnId, title, details, priority, dueDate, storyPoints);
+      const apiCard = await apiCreateCard(
+        columnId,
+        title,
+        details,
+        priority,
+        dueDate,
+        storyPoints
+      );
       const id = `card-${apiCard.id}`;
       setBoard((prev) => {
         if (!prev) return null;
@@ -270,7 +423,15 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
           ...prev,
           cards: {
             ...prev.cards,
-            [id]: { id, title: apiCard.title, details: apiCard.details, priority: apiCard.priority, due_date: apiCard.due_date, story_points: apiCard.story_points },
+            [id]: {
+              id,
+              title: apiCard.title,
+              details: apiCard.details,
+              priority: apiCard.priority,
+              due_date: apiCard.due_date,
+              story_points: apiCard.story_points,
+              labels: apiCard.labels ?? [],
+            },
           },
           columns: prev.columns.map((col) =>
             col.id === columnId
@@ -279,7 +440,6 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
           ),
         };
       });
-      // Update card count in sidebar
       setBoards((bs) =>
         bs.map((b) =>
           b.id === activeBoardId ? { ...b, card_count: b.card_count + 1 } : b
@@ -290,16 +450,39 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
     }
   };
 
-  const handleUpdateCard = async (cardId: string, title: string, details: string, priority: Priority = "none", dueDate: string | null = null, storyPoints: number | null = null) => {
+  const handleUpdateCard = async (
+    cardId: string,
+    title: string,
+    details: string,
+    priority: Priority = "none",
+    dueDate: string | null = null,
+    storyPoints: number | null = null
+  ) => {
     const prev = board?.cards[cardId];
     setBoard((b) => {
       if (!b) return null;
-      return { ...b, cards: { ...b.cards, [cardId]: { ...b.cards[cardId], title, details, priority, due_date: dueDate, story_points: storyPoints } } };
+      return {
+        ...b,
+        cards: {
+          ...b.cards,
+          [cardId]: {
+            ...b.cards[cardId],
+            title,
+            details,
+            priority,
+            due_date: dueDate,
+            story_points: storyPoints,
+          },
+        },
+      };
     });
     try {
       await apiUpdateCard(cardId, title, details, priority, dueDate, storyPoints);
     } catch (e) {
-      if (prev) setBoard((b) => b ? { ...b, cards: { ...b.cards, [cardId]: prev } } : null);
+      if (prev)
+        setBoard((b) =>
+          b ? { ...b, cards: { ...b.cards, [cardId]: prev } } : null
+        );
       handleApiError(e, "Failed to update card.");
     }
   };
@@ -323,7 +506,9 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
       });
       setBoards((bs) =>
         bs.map((b) =>
-          b.id === activeBoardId ? { ...b, card_count: Math.max(0, b.card_count - 1) } : b
+          b.id === activeBoardId
+            ? { ...b, card_count: Math.max(0, b.card_count - 1) }
+            : b
         )
       );
     } catch (e) {
@@ -332,6 +517,11 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
   };
 
   const activeBoard = boards.find((b) => b.id === activeBoardId);
+  const filteredBoard = board ? applyFilters(board, filters) : null;
+  const totalCards = board ? Object.keys(board.cards).length : 0;
+  const visibleCards = filteredBoard
+    ? filteredBoard.columns.reduce((sum, col) => sum + col.cardIds.length, 0)
+    : 0;
 
   if (loading) {
     return (
@@ -361,7 +551,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
 
         <div className="relative flex flex-1 flex-col overflow-auto px-6 pb-16 pt-8">
           {/* Board header */}
-          <header className="mb-6 flex flex-col gap-4 rounded-[24px] border border-[var(--stroke)] bg-white/80 p-6 shadow-[var(--shadow)] backdrop-blur">
+          <header className="mb-4 flex flex-col gap-4 rounded-[24px] border border-[var(--stroke)] bg-white/80 p-6 shadow-[var(--shadow)] backdrop-blur">
             <div className="flex flex-wrap items-start justify-between gap-4">
               <div>
                 <p className="text-xs font-semibold uppercase tracking-[0.35em] text-[var(--gray-text)]">
@@ -383,7 +573,24 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
                 ))}
               </div>
             </div>
+
+            {/* Board stats */}
+            {board && <BoardStats board={board} />}
           </header>
+
+          {/* Filter bar */}
+          {board && (
+            <div className="mb-4">
+              <FilterBar
+                filters={filters}
+                labels={boardLabels}
+                totalCards={totalCards}
+                visibleCards={visibleCards}
+                onChange={setFilters}
+                onOpenLabelManager={() => setShowLabelManager(true)}
+              />
+            </div>
+          )}
 
           {error && (
             <div className="mb-4 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-4 py-3">
@@ -397,7 +604,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
             </div>
           )}
 
-          {boardLoading || !board ? (
+          {boardLoading || !filteredBoard ? (
             <div className="flex flex-1 items-center justify-center">
               <p className="text-sm text-[var(--gray-text)]">Loading board...</p>
             </div>
@@ -411,20 +618,25 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
             >
               <section
                 className="grid gap-4"
-                style={{ gridTemplateColumns: `repeat(${board.columns.length}, minmax(220px, 1fr)) 48px` }}
+                style={{
+                  gridTemplateColumns: `repeat(${filteredBoard.columns.length}, minmax(220px, 1fr)) 48px`,
+                }}
               >
-                {board.columns.map((column) => (
+                {filteredBoard.columns.map((column) => (
                   <KanbanColumn
                     key={column.id}
                     column={column}
-                    cards={column.cardIds.map((cardId) => board.cards[cardId])}
+                    cards={column.cardIds.map((cardId) => filteredBoard.cards[cardId]).filter(Boolean)}
                     onRename={handleRenameColumn}
                     onAddCard={handleAddCard}
                     onDeleteCard={handleDeleteCard}
                     onUpdateCard={handleUpdateCard}
                     onDeleteColumn={handleDeleteColumn}
+                    onAssignLabel={handleAssignLabel}
+                    onUnassignLabel={handleUnassignLabel}
+                    boardLabels={boardLabels}
                     isOver={overColumnId === column.id}
-                    canDelete={board.columns.length > 1}
+                    canDelete={board!.columns.length > 1}
                   />
                 ))}
                 {/* Add column button */}
@@ -435,7 +647,12 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
                   title="Add column"
                 >
                   <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
-                    <path d="M8 2v12M2 8h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                    <path
+                      d="M8 2v12M2 8h12"
+                      stroke="currentColor"
+                      strokeWidth="1.5"
+                      strokeLinecap="round"
+                    />
                   </svg>
                 </button>
               </section>
@@ -455,6 +672,15 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
           boardId={activeBoardId ?? undefined}
         />
       </div>
+
+      {showLabelManager && (
+        <LabelManager
+          labels={boardLabels}
+          onCreateLabel={handleCreateLabel}
+          onDeleteLabel={handleDeleteLabel}
+          onClose={() => setShowLabelManager(false)}
+        />
+      )}
     </div>
   );
 };

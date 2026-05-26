@@ -16,6 +16,7 @@ export interface ApiCard {
   priority: Priority;
   due_date: string | null;
   story_points: number | null;
+  labels: ApiLabel[];
 }
 
 export interface ApiColumn {
@@ -25,8 +26,15 @@ export interface ApiColumn {
   cards: ApiCard[];
 }
 
+export interface ApiLabel {
+  id: number;
+  name: string;
+  color: string;
+}
+
 export interface ApiBoard {
   columns: ApiColumn[];
+  labels: ApiLabel[];
 }
 
 export interface ApiBoardSummary {
@@ -49,6 +57,7 @@ export function apiBoardToState(api: ApiBoard): BoardData {
         priority: c.priority,
         due_date: c.due_date,
         story_points: c.story_points,
+        labels: c.labels ?? [],
       };
     });
     return {
@@ -214,4 +223,48 @@ export async function sendChat(
       body: JSON.stringify({ message, history, board_id: boardId ?? null }),
     })
   ).json();
+}
+
+// --- Labels ---
+
+export async function listLabels(boardId?: number): Promise<ApiLabel[]> {
+  const url = boardId ? `/api/labels?board_id=${boardId}` : "/api/labels";
+  return (await apiFetch(url)).json();
+}
+
+export async function createLabel(name: string, color: string, boardId?: number): Promise<ApiLabel> {
+  const url = boardId ? `/api/labels?board_id=${boardId}` : "/api/labels";
+  return (
+    await apiFetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, color }),
+    })
+  ).json();
+}
+
+export async function updateLabel(labelId: number, name: string, color: string): Promise<ApiLabel> {
+  return (
+    await apiFetch(`/api/labels/${labelId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, color }),
+    })
+  ).json();
+}
+
+export async function deleteLabel(labelId: number): Promise<void> {
+  await apiFetch(`/api/labels/${labelId}`, { method: "DELETE" });
+}
+
+export async function assignLabel(cardId: string, labelId: number): Promise<void> {
+  await apiFetch(`/api/labels/cards/${cardNum(cardId)}/assign`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ label_id: labelId }),
+  });
+}
+
+export async function unassignLabel(cardId: string, labelId: number): Promise<void> {
+  await apiFetch(`/api/labels/cards/${cardNum(cardId)}/assign/${labelId}`, { method: "DELETE" });
 }

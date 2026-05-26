@@ -604,3 +604,102 @@ def test_delete_column_removes_its_cards(authed_client):
     authed_client.delete(f"/api/board/columns/{temp['id']}")
     all_cards = [c for col in authed_client.get("/api/board").json()["columns"] for c in col["cards"]]
     assert not any(c["title"] == "Card in temp" for c in all_cards)
+
+
+# --- Labels ---
+
+def test_list_labels_empty(authed_client):
+    labels = authed_client.get("/api/labels").json()
+    assert labels == []
+
+
+def test_create_label(authed_client):
+    res = authed_client.post("/api/labels", json={"name": "Bug", "color": "#ef4444"})
+    assert res.status_code == 201
+    data = res.json()
+    assert data["name"] == "Bug"
+    assert data["color"] == "#ef4444"
+    assert "id" in data
+
+
+def test_list_labels_after_create(authed_client):
+    authed_client.post("/api/labels", json={"name": "Feature", "color": "#3b82f6"})
+    authed_client.post("/api/labels", json={"name": "Bug", "color": "#ef4444"})
+    labels = authed_client.get("/api/labels").json()
+    assert len(labels) == 2
+    names = [l["name"] for l in labels]
+    assert "Feature" in names and "Bug" in names
+
+
+def test_create_label_empty_name(authed_client):
+    res = authed_client.post("/api/labels", json={"name": "", "color": "#ef4444"})
+    assert res.status_code == 422
+
+
+def test_update_label(authed_client):
+    label_id = authed_client.post("/api/labels", json={"name": "Old", "color": "#aaa"}).json()["id"]
+    res = authed_client.put(f"/api/labels/{label_id}", json={"name": "New", "color": "#bbb"})
+    assert res.status_code == 200
+    updated = authed_client.get("/api/labels").json()[0]
+    assert updated["name"] == "New"
+
+
+def test_delete_label(authed_client):
+    label_id = authed_client.post("/api/labels", json={"name": "TempLabel", "color": "#ccc"}).json()["id"]
+    res = authed_client.delete(f"/api/labels/{label_id}")
+    assert res.status_code == 200
+    labels = authed_client.get("/api/labels").json()
+    assert not any(l["id"] == label_id for l in labels)
+
+
+def test_assign_label_to_card(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    card = authed_client.post("/api/board/cards", json={"column_id": col_id, "title": "T", "details": ""}).json()
+    label_id = authed_client.post("/api/labels", json={"name": "Bug", "color": "#ef4444"}).json()["id"]
+    res = authed_client.post(f"/api/labels/cards/{card['id']}/assign", json={"label_id": label_id})
+    assert res.status_code == 200
+
+
+def test_card_labels_appear_in_board(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    card = authed_client.post("/api/board/cards", json={"column_id": col_id, "title": "T", "details": ""}).json()
+    label_id = authed_client.post("/api/labels", json={"name": "Feature", "color": "#3b82f6"}).json()["id"]
+    authed_client.post(f"/api/labels/cards/{card['id']}/assign", json={"label_id": label_id})
+    board_card = authed_client.get("/api/board").json()["columns"][0]["cards"][0]
+    assert any(l["name"] == "Feature" for l in board_card["labels"])
+
+
+def test_board_response_includes_labels_list(authed_client):
+    authed_client.post("/api/labels", json={"name": "Backend", "color": "#06b6d4"})
+    board = authed_client.get("/api/board").json()
+    assert "labels" in board
+    assert any(l["name"] == "Backend" for l in board["labels"])
+
+
+def test_unassign_label_from_card(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    card = authed_client.post("/api/board/cards", json={"column_id": col_id, "title": "T", "details": ""}).json()
+    label_id = authed_client.post("/api/labels", json={"name": "Bug", "color": "#ef4444"}).json()["id"]
+    authed_client.post(f"/api/labels/cards/{card['id']}/assign", json={"label_id": label_id})
+    authed_client.delete(f"/api/labels/cards/{card['id']}/assign/{label_id}")
+    board_card = authed_client.get("/api/board").json()["columns"][0]["cards"][0]
+    assert board_card["labels"] == []
+
+
+def test_label_deleted_removes_from_cards(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    card = authed_client.post("/api/board/cards", json={"column_id": col_id, "title": "T", "details": ""}).json()
+    label_id = authed_client.post("/api/labels", json={"name": "Temp", "color": "#999"}).json()["id"]
+    authed_client.post(f"/api/labels/cards/{card['id']}/assign", json={"label_id": label_id})
+    authed_client.delete(f"/api/labels/{label_id}")
+    board_card = authed_client.get("/api/board").json()["columns"][0]["cards"][0]
+    assert board_card["labels"] == []
+
+
+def test_labels_isolated_per_board(authed_client):
+    authed_client.post("/api/labels", json={"name": "Board1Label", "color": "#111"})
+    authed_client.post("/api/boards", json={"name": "Board2"})
+    boards = authed_client.get("/api/boards").json()
+    board2 = next(b for b in boards if b["name"] == "Board2")
+    labels2 = authed_client.get(f"/api/labels?board_id={board2['id']}").json()
+    assert not any(l["name"] == "Board1Label" for l in labels2)

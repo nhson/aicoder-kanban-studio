@@ -44,6 +44,17 @@ def init_schema(conn: sqlite3.Connection) -> None:
             due_date    TEXT,
             story_points INTEGER
         );
+        CREATE TABLE IF NOT EXISTS labels (
+            id       INTEGER PRIMARY KEY AUTOINCREMENT,
+            board_id INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+            name     TEXT NOT NULL,
+            color    TEXT NOT NULL DEFAULT '#888888'
+        );
+        CREATE TABLE IF NOT EXISTS card_labels (
+            card_id  INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+            label_id INTEGER NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
+            PRIMARY KEY (card_id, label_id)
+        );
     """)
     # Migrations for existing schemas
     user_cols = [row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()]

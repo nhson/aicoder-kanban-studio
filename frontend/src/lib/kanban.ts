@@ -1,5 +1,11 @@
 export type Priority = "none" | "low" | "medium" | "high" | "urgent";
 
+export type Label = {
+  id: number;
+  name: string;
+  color: string;
+};
+
 export type Card = {
   id: string;
   title: string;
@@ -7,6 +13,7 @@ export type Card = {
   priority: Priority;
   due_date: string | null;
   story_points: number | null;
+  labels: Label[];
 };
 
 export type Column = {

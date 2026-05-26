@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import type { Card, Priority } from "@/lib/kanban";
+import type { Card, Label, Priority } from "@/lib/kanban";
 
 const PRIORITY_CONFIG: Record<Priority, { label: string; cls: string; dot: string }> = {
   none:   { label: "—",      cls: "bg-gray-100 text-gray-400",        dot: "bg-gray-300" },
@@ -24,11 +24,14 @@ function formatDate(iso: string): string {
 
 type KanbanCardProps = {
   card: Card;
+  boardLabels?: Label[];
   onDelete: (cardId: string) => void;
   onUpdate: (cardId: string, title: string, details: string, priority: Priority, dueDate: string | null, storyPoints: number | null) => void;
+  onAssignLabel?: (cardId: string, labelId: number) => void;
+  onUnassignLabel?: (cardId: string, labelId: number) => void;
 };
 
-export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
+export const KanbanCard = ({ card, boardLabels = [], onDelete, onUpdate, onAssignLabel, onUnassignLabel }: KanbanCardProps) => {
   const [isEditing, setIsEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(card.title);
   const [editDetails, setEditDetails] = useState(card.details);
@@ -136,6 +139,21 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
           </p>
         )}
 
+        {/* Label chips */}
+        {card.labels.length > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1">
+            {card.labels.map((l) => (
+              <span
+                key={l.id}
+                className="rounded-full px-2 py-0.5 text-[10px] font-semibold text-white"
+                style={{ backgroundColor: l.color }}
+              >
+                {l.name}
+              </span>
+            ))}
+          </div>
+        )}
+
         {card.due_date && (
           <p className={clsx(
             "mt-2 text-[10px] font-semibold",
@@ -223,6 +241,32 @@ export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
                   />
                 </div>
               </div>
+
+              {/* Label assignment */}
+              {boardLabels.length > 0 && (
+                <div className="flex flex-col gap-1.5">
+                  <label className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--gray-text)]">Labels</label>
+                  <div className="flex flex-wrap gap-2">
+                    {boardLabels.map((l) => {
+                      const assigned = card.labels.some((cl) => cl.id === l.id);
+                      return (
+                        <button
+                          key={l.id}
+                          type="button"
+                          onClick={() => assigned ? onUnassignLabel?.(card.id, l.id) : onAssignLabel?.(card.id, l.id)}
+                          className={clsx(
+                            "rounded-full px-3 py-1 text-xs font-semibold transition-all",
+                            assigned ? "text-white opacity-100" : "opacity-50 hover:opacity-80"
+                          )}
+                          style={{ backgroundColor: l.color, color: assigned ? "white" : l.color, border: `2px solid ${l.color}` }}
+                        >
+                          {assigned ? "✓ " : ""}{l.name}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
 
               <div className="flex gap-3 pt-1">
                 <button

@@ -15,6 +15,12 @@ router = APIRouter(prefix="/api/board")
 VALID_PRIORITIES = {"none", "low", "medium", "high", "urgent"}
 
 
+class LabelRef(BaseModel):
+    id: int
+    name: str
+    color: str
+
+
 class CardResponse(BaseModel):
     id: int
     title: str
@@ -23,6 +29,7 @@ class CardResponse(BaseModel):
     priority: str = "none"
     due_date: str | None = None
     story_points: int | None = None
+    labels: list[LabelRef] = []
 
 
 class ColumnResponse(BaseModel):
@@ -34,6 +41,7 @@ class ColumnResponse(BaseModel):
 
 class BoardResponse(BaseModel):
     columns: list[ColumnResponse]
+    labels: list[LabelRef] = []
 
 
 class RenameColumnRequest(BaseModel):
@@ -176,6 +184,13 @@ def verify_card_belongs_to_user(card_id: int, username: str, conn: sqlite3.Conne
 
 def fetch_board(username: str, conn: sqlite3.Connection, board_id: int | None = None) -> BoardResponse:
     board_id = get_user_board_id(username, conn, board_id)
+    # Fetch available labels for this board
+    label_rows = conn.execute(
+        "SELECT id, name, color FROM labels WHERE board_id = ? ORDER BY id",
+        (board_id,),
+    ).fetchall()
+    board_labels = [LabelRef(**dict(r)) for r in label_rows]
+
     cols = conn.execute(
         "SELECT id, title, position FROM columns WHERE board_id = ? ORDER BY position",
         (board_id,),
@@ -186,15 +201,29 @@ def fetch_board(username: str, conn: sqlite3.Connection, board_id: int | None = 
             "SELECT id, title, details, position, priority, due_date, story_points FROM cards WHERE column_id = ? ORDER BY position",
             (col["id"],),
         ).fetchall()
+        card_list = []
+        for c in cards:
+            card_label_rows = conn.execute(
+                """SELECT l.id, l.name, l.color FROM labels l
+                   JOIN card_labels cl ON cl.label_id = l.id
+                   WHERE cl.card_id = ? ORDER BY l.id""",
+                (c["id"],),
+            ).fetchall()
+            card_list.append(
+                CardResponse(
+                    **dict(c),
+                    labels=[LabelRef(**dict(lr)) for lr in card_label_rows],
+                )
+            )
         columns.append(
             ColumnResponse(
                 id=col["id"],
                 title=col["title"],
                 position=col["position"],
-                cards=[CardResponse(**dict(c)) for c in cards],
+                cards=card_list,
             )
         )
-    return BoardResponse(columns=columns)
+    return BoardResponse(columns=columns, labels=board_labels)
 
 
 def _do_move_card(card_id: int, tgt_col: int, tgt_pos: int, conn: sqlite3.Connection) -> None:
