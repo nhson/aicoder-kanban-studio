@@ -703,3 +703,105 @@ def test_labels_isolated_per_board(authed_client):
     board2 = next(b for b in boards if b["name"] == "Board2")
     labels2 = authed_client.get(f"/api/labels?board_id={board2['id']}").json()
     assert not any(l["name"] == "Board1Label" for l in labels2)
+
+
+# --- Checklist ---
+
+def _make_card(authed_client) -> dict:
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    return authed_client.post("/api/board/cards", json={"column_id": col_id, "title": "Card", "details": ""}).json()
+
+
+def test_checklist_empty_by_default(authed_client):
+    card = _make_card(authed_client)
+    res = authed_client.get(f"/api/board/cards/{card['id']}/checklist")
+    assert res.status_code == 200
+    assert res.json() == []
+
+
+def test_create_checklist_item(authed_client):
+    card = _make_card(authed_client)
+    res = authed_client.post(f"/api/board/cards/{card['id']}/checklist", json={"text": "Write tests"})
+    assert res.status_code == 201
+    data = res.json()
+    assert data["text"] == "Write tests"
+    assert data["done"] is False
+    assert "id" in data
+
+
+def test_list_checklist_items(authed_client):
+    card = _make_card(authed_client)
+    authed_client.post(f"/api/board/cards/{card['id']}/checklist", json={"text": "Item 1"})
+    authed_client.post(f"/api/board/cards/{card['id']}/checklist", json={"text": "Item 2"})
+    items = authed_client.get(f"/api/board/cards/{card['id']}/checklist").json()
+    assert len(items) == 2
+    assert items[0]["text"] == "Item 1"
+    assert items[1]["text"] == "Item 2"
+
+
+def test_toggle_checklist_item(authed_client):
+    card = _make_card(authed_client)
+    item = authed_client.post(f"/api/board/cards/{card['id']}/checklist", json={"text": "Do this"}).json()
+    assert item["done"] is False
+    updated = authed_client.put(
+        f"/api/board/cards/{card['id']}/checklist/{item['id']}",
+        json={"done": True}
+    ).json()
+    assert updated["done"] is True
+    assert updated["text"] == "Do this"
+
+
+def test_update_checklist_item_text(authed_client):
+    card = _make_card(authed_client)
+    item = authed_client.post(f"/api/board/cards/{card['id']}/checklist", json={"text": "Old text"}).json()
+    updated = authed_client.put(
+        f"/api/board/cards/{card['id']}/checklist/{item['id']}",
+        json={"text": "New text"}
+    ).json()
+    assert updated["text"] == "New text"
+
+
+def test_delete_checklist_item(authed_client):
+    card = _make_card(authed_client)
+    item = authed_client.post(f"/api/board/cards/{card['id']}/checklist", json={"text": "Remove me"}).json()
+    res = authed_client.delete(f"/api/board/cards/{card['id']}/checklist/{item['id']}")
+    assert res.status_code == 200
+    items = authed_client.get(f"/api/board/cards/{card['id']}/checklist").json()
+    assert len(items) == 0
+
+
+def test_checklist_appears_in_board_response(authed_client):
+    card = _make_card(authed_client)
+    authed_client.post(f"/api/board/cards/{card['id']}/checklist", json={"text": "Board item"})
+    board = authed_client.get("/api/board").json()
+    board_card = board["columns"][0]["cards"][0]
+    assert len(board_card["checklist"]) == 1
+    assert board_card["checklist"][0]["text"] == "Board item"
+    assert board_card["checklist"][0]["done"] is False
+
+
+def test_checklist_item_empty_text_rejected(authed_client):
+    card = _make_card(authed_client)
+    res = authed_client.post(f"/api/board/cards/{card['id']}/checklist", json={"text": "  "})
+    assert res.status_code == 422
+
+
+def test_checklist_item_not_found(authed_client):
+    card = _make_card(authed_client)
+    res = authed_client.delete(f"/api/board/cards/{card['id']}/checklist/9999")
+    assert res.status_code == 404
+
+
+def test_checklist_requires_auth(client):
+    res = client.get("/api/board/cards/1/checklist")
+    assert res.status_code == 401
+
+
+def test_checklist_cascades_on_card_delete(authed_client):
+    card = _make_card(authed_client)
+    item = authed_client.post(f"/api/board/cards/{card['id']}/checklist", json={"text": "Ephemeral"}).json()
+    authed_client.delete(f"/api/board/cards/{card['id']}")
+    # Card is gone; re-fetching checklist should 404 (card not found via auth check)
+    res = authed_client.get(f"/api/board/cards/{card['id']}/checklist")
+    assert res.status_code == 404
+    assert item["id"] is not None  # confirm item was created

@@ -2,7 +2,12 @@ import { useState } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import type { Card, Label, Priority } from "@/lib/kanban";
+import type { Card, ChecklistItem, Label, Priority } from "@/lib/kanban";
+import {
+  addChecklistItem,
+  updateChecklistItem,
+  deleteChecklistItem,
+} from "@/lib/api";
 
 const PRIORITY_CONFIG: Record<Priority, { label: string; cls: string; dot: string }> = {
   none:   { label: "—",      cls: "bg-gray-100 text-gray-400",        dot: "bg-gray-300" },
@@ -40,6 +45,8 @@ export const KanbanCard = ({ card, boardLabels = [], onDelete, onUpdate, onAssig
   const [editStoryPoints, setEditStoryPoints] = useState<string>(
     card.story_points != null ? String(card.story_points) : ""
   );
+  const [checklist, setChecklist] = useState<ChecklistItem[]>(card.checklist ?? []);
+  const [newItemText, setNewItemText] = useState("");
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: card.id, disabled: isEditing });
@@ -52,7 +59,40 @@ export const KanbanCard = ({ card, boardLabels = [], onDelete, onUpdate, onAssig
     setEditPriority(card.priority);
     setEditDueDate(card.due_date ?? "");
     setEditStoryPoints(card.story_points != null ? String(card.story_points) : "");
+    setChecklist(card.checklist ?? []);
+    setNewItemText("");
     setIsEditing(true);
+  };
+
+  const handleAddChecklistItem = async () => {
+    const text = newItemText.trim();
+    if (!text) return;
+    try {
+      const item = await addChecklistItem(card.id, text);
+      setChecklist((prev) => [...prev, item]);
+      setNewItemText("");
+    } catch {
+      // silently fail — user stays in edit mode
+    }
+  };
+
+  const handleToggleChecklistItem = async (item: ChecklistItem) => {
+    const updated = { ...item, done: !item.done };
+    setChecklist((prev) => prev.map((i) => (i.id === item.id ? updated : i)));
+    try {
+      await updateChecklistItem(card.id, item.id, { done: !item.done });
+    } catch {
+      setChecklist((prev) => prev.map((i) => (i.id === item.id ? item : i)));
+    }
+  };
+
+  const handleDeleteChecklistItem = async (itemId: number) => {
+    setChecklist((prev) => prev.filter((i) => i.id !== itemId));
+    try {
+      await deleteChecklistItem(card.id, itemId);
+    } catch {
+      // optimistic delete — if it fails the user can re-open
+    }
   };
 
   const saveEdit = () => {
@@ -102,6 +142,19 @@ export const KanbanCard = ({ card, boardLabels = [], onDelete, onUpdate, onAssig
             {card.story_points != null && (
               <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[10px] font-bold text-[var(--primary-blue)]">
                 {card.story_points} SP
+              </span>
+            )}
+            {card.checklist.length > 0 && (
+              <span className={clsx(
+                "flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold",
+                card.checklist.every((i) => i.done)
+                  ? "bg-emerald-50 text-emerald-600"
+                  : "bg-[var(--surface)] text-[var(--gray-text)]"
+              )}>
+                <svg width="9" height="9" viewBox="0 0 10 10" fill="none">
+                  <path d="M1.5 5L4 7.5L8.5 2" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                {card.checklist.filter((i) => i.done).length}/{card.checklist.length}
               </span>
             )}
             <button
@@ -267,6 +320,77 @@ export const KanbanCard = ({ card, boardLabels = [], onDelete, onUpdate, onAssig
                   </div>
                 </div>
               )}
+
+              {/* Checklist */}
+              <div className="flex flex-col gap-1.5">
+                <label className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--gray-text)]">
+                  Checklist
+                  {checklist.length > 0 && (
+                    <span className="ml-2 normal-case font-normal">
+                      {checklist.filter((i) => i.done).length}/{checklist.length}
+                    </span>
+                  )}
+                </label>
+
+                {/* Progress bar */}
+                {checklist.length > 0 && (
+                  <div className="h-1 w-full rounded-full bg-[var(--surface)]">
+                    <div
+                      className="h-full rounded-full bg-emerald-500 transition-all duration-300"
+                      style={{ width: `${Math.round((checklist.filter((i) => i.done).length / checklist.length) * 100)}%` }}
+                    />
+                  </div>
+                )}
+
+                {/* Existing items */}
+                <ul className="flex flex-col gap-1">
+                  {checklist.map((item) => (
+                    <li key={item.id} className="flex items-center gap-2 rounded-lg px-2 py-1 hover:bg-[var(--surface)]">
+                      <input
+                        type="checkbox"
+                        checked={item.done}
+                        onChange={() => handleToggleChecklistItem(item)}
+                        className="accent-[var(--primary-blue)] flex-shrink-0"
+                        aria-label={`Toggle: ${item.text}`}
+                      />
+                      <span className={clsx("flex-1 text-sm", item.done && "line-through text-[var(--gray-text)]")}>
+                        {item.text}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteChecklistItem(item.id)}
+                        className="flex-shrink-0 rounded-full p-0.5 text-[var(--gray-text)] hover:text-red-500"
+                        aria-label={`Delete checklist item: ${item.text}`}
+                      >
+                        <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+                          <path d="M9 3L3 9M3 3l6 6" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+                        </svg>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+
+                {/* Add new item */}
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    placeholder="Add item..."
+                    value={newItemText}
+                    onChange={(e) => setNewItemText(e.target.value)}
+                    onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); handleAddChecklistItem(); } }}
+                    className="flex-1 rounded-xl border border-[var(--stroke)] px-3 py-1.5 text-sm text-[var(--navy-dark)] outline-none focus:border-[var(--primary-blue)]"
+                    aria-label="New checklist item"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddChecklistItem}
+                    disabled={!newItemText.trim()}
+                    className="rounded-xl border border-[var(--stroke)] px-3 py-1.5 text-xs font-semibold text-[var(--gray-text)] transition hover:border-[var(--primary-blue)] hover:text-[var(--primary-blue)] disabled:opacity-40"
+                  >
+                    Add
+                  </button>
+                </div>
+              </div>
 
               <div className="flex gap-3 pt-1">
                 <button

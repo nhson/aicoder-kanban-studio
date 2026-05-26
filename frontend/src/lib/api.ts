@@ -8,6 +8,13 @@ export class ApiError extends Error {
 
 export type Priority = "none" | "low" | "medium" | "high" | "urgent";
 
+export interface ApiChecklistItem {
+  id: number;
+  text: string;
+  done: boolean;
+  position: number;
+}
+
 export interface ApiCard {
   id: number;
   title: string;
@@ -17,6 +24,7 @@ export interface ApiCard {
   due_date: string | null;
   story_points: number | null;
   labels: ApiLabel[];
+  checklist: ApiChecklistItem[];
 }
 
 export interface ApiColumn {
@@ -58,6 +66,7 @@ export function apiBoardToState(api: ApiBoard): BoardData {
         due_date: c.due_date,
         story_points: c.story_points,
         labels: c.labels ?? [],
+        checklist: c.checklist ?? [],
       };
     });
     return {
@@ -267,4 +276,38 @@ export async function assignLabel(cardId: string, labelId: number): Promise<void
 
 export async function unassignLabel(cardId: string, labelId: number): Promise<void> {
   await apiFetch(`/api/labels/cards/${cardNum(cardId)}/assign/${labelId}`, { method: "DELETE" });
+}
+
+// --- Checklist ---
+
+export async function listChecklist(cardId: string): Promise<ApiChecklistItem[]> {
+  return (await apiFetch(`/api/board/cards/${cardNum(cardId)}/checklist`)).json();
+}
+
+export async function addChecklistItem(cardId: string, text: string): Promise<ApiChecklistItem> {
+  return (
+    await apiFetch(`/api/board/cards/${cardNum(cardId)}/checklist`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    })
+  ).json();
+}
+
+export async function updateChecklistItem(
+  cardId: string,
+  itemId: number,
+  updates: { text?: string; done?: boolean }
+): Promise<ApiChecklistItem> {
+  return (
+    await apiFetch(`/api/board/cards/${cardNum(cardId)}/checklist/${itemId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(updates),
+    })
+  ).json();
+}
+
+export async function deleteChecklistItem(cardId: string, itemId: number): Promise<void> {
+  await apiFetch(`/api/board/cards/${cardNum(cardId)}/checklist/${itemId}`, { method: "DELETE" });
 }

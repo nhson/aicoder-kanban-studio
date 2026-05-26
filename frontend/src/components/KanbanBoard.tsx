@@ -431,6 +431,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
               due_date: apiCard.due_date,
               story_points: apiCard.story_points,
               labels: apiCard.labels ?? [],
+              checklist: apiCard.checklist ?? [],
             },
           },
           columns: prev.columns.map((col) =>

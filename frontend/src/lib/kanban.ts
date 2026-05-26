@@ -6,6 +6,13 @@ export type Label = {
   color: string;
 };
 
+export type ChecklistItem = {
+  id: number;
+  text: string;
+  done: boolean;
+  position: number;
+};
+
 export type Card = {
   id: string;
   title: string;
@@ -14,6 +21,7 @@ export type Card = {
   due_date: string | null;
   story_points: number | null;
   labels: Label[];
+  checklist: ChecklistItem[];
 };
 
 export type Column = {

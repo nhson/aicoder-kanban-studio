@@ -55,6 +55,13 @@ def init_schema(conn: sqlite3.Connection) -> None:
             label_id INTEGER NOT NULL REFERENCES labels(id) ON DELETE CASCADE,
             PRIMARY KEY (card_id, label_id)
         );
+        CREATE TABLE IF NOT EXISTS checklist_items (
+            id       INTEGER PRIMARY KEY AUTOINCREMENT,
+            card_id  INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+            text     TEXT NOT NULL,
+            done     INTEGER NOT NULL DEFAULT 0,
+            position INTEGER NOT NULL DEFAULT 0
+        );
     """)
     # Migrations for existing schemas
     user_cols = [row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()]

@@ -21,6 +21,13 @@ class LabelRef(BaseModel):
     color: str
 
 
+class ChecklistItemRef(BaseModel):
+    id: int
+    text: str
+    done: bool
+    position: int
+
+
 class CardResponse(BaseModel):
     id: int
     title: str
@@ -30,6 +37,7 @@ class CardResponse(BaseModel):
     due_date: str | None = None
     story_points: int | None = None
     labels: list[LabelRef] = []
+    checklist: list[ChecklistItemRef] = []
 
 
 class ColumnResponse(BaseModel):
@@ -209,10 +217,18 @@ def fetch_board(username: str, conn: sqlite3.Connection, board_id: int | None = 
                    WHERE cl.card_id = ? ORDER BY l.id""",
                 (c["id"],),
             ).fetchall()
+            checklist_rows = conn.execute(
+                "SELECT id, text, done, position FROM checklist_items WHERE card_id = ? ORDER BY position, id",
+                (c["id"],),
+            ).fetchall()
             card_list.append(
                 CardResponse(
                     **dict(c),
                     labels=[LabelRef(**dict(lr)) for lr in card_label_rows],
+                    checklist=[
+                        ChecklistItemRef(id=r["id"], text=r["text"], done=bool(r["done"]), position=r["position"])
+                        for r in checklist_rows
+                    ],
                 )
             )
         columns.append(

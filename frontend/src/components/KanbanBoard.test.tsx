@@ -10,6 +10,7 @@ const mockBoard = {
     { id: 4, title: "Review", position: 3, cards: [] },
     { id: 5, title: "Done", position: 4, cards: [] },
   ],
+  labels: [],
 };
 
 const mockBoards = [{ id: 1, name: "My Board", card_count: 0 }];
@@ -77,7 +78,7 @@ describe("KanbanBoard", () => {
   });
 
   it("adds and removes a card", async () => {
-    const createdCard = { id: 100, title: "New card", details: "Notes", position: 0, priority: "none", due_date: null, story_points: null };
+    const createdCard = { id: 100, title: "New card", details: "Notes", position: 0, priority: "none", due_date: null, story_points: null, labels: [], checklist: [] };
     vi.stubGlobal("fetch", makeFetch({ createdCard }));
 
     render(
