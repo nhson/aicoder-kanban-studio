@@ -122,4 +122,22 @@ describe("KanbanBoard", () => {
     await userEvent.click(screen.getByText("Sign out"));
     expect(onLogout).toHaveBeenCalled();
   });
+
+  it("renders export button in board header", async () => {
+    vi.stubGlobal("fetch", makeFetch());
+    render(
+      <KanbanBoard onLogout={vi.fn()} onSessionExpired={vi.fn()} username="testuser" />
+    );
+    await screen.findAllByTestId(/column-/i);
+    expect(screen.getByRole("button", { name: /export board/i })).toBeInTheDocument();
+  });
+
+  it("renders filter bar with search input", async () => {
+    vi.stubGlobal("fetch", makeFetch());
+    render(
+      <KanbanBoard onLogout={vi.fn()} onSessionExpired={vi.fn()} username="testuser" />
+    );
+    await screen.findAllByTestId(/column-/i);
+    expect(screen.getByLabelText(/search cards/i)).toBeInTheDocument();
+  });
 });

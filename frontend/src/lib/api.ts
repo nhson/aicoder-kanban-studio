@@ -311,3 +311,30 @@ export async function updateChecklistItem(
 export async function deleteChecklistItem(cardId: string, itemId: number): Promise<void> {
   await apiFetch(`/api/board/cards/${cardNum(cardId)}/checklist/${itemId}`, { method: "DELETE" });
 }
+
+// --- Comments ---
+
+export interface ApiComment {
+  id: number;
+  author: string;
+  text: string;
+  created_at: string;
+}
+
+export async function listComments(cardId: string): Promise<ApiComment[]> {
+  return (await apiFetch(`/api/board/cards/${cardNum(cardId)}/comments`)).json();
+}
+
+export async function addComment(cardId: string, text: string): Promise<ApiComment> {
+  return (
+    await apiFetch(`/api/board/cards/${cardNum(cardId)}/comments`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ text }),
+    })
+  ).json();
+}
+
+export async function deleteComment(cardId: string, commentId: number): Promise<void> {
+  await apiFetch(`/api/board/cards/${cardNum(cardId)}/comments/${commentId}`, { method: "DELETE" });
+}

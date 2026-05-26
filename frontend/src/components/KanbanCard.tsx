@@ -7,6 +7,10 @@ import {
   addChecklistItem,
   updateChecklistItem,
   deleteChecklistItem,
+  listComments,
+  addComment,
+  deleteComment,
+  type ApiComment,
 } from "@/lib/api";
 
 const PRIORITY_CONFIG: Record<Priority, { label: string; cls: string; dot: string }> = {
@@ -22,9 +26,21 @@ function isOverdue(due: string | null): boolean {
   return new Date(due) < new Date(new Date().toDateString());
 }
 
+function daysUntilDue(due: string | null): number | null {
+  if (!due) return null;
+  const today = new Date(new Date().toDateString());
+  const dueDate = new Date(due);
+  return Math.round((dueDate.getTime() - today.getTime()) / 86400000);
+}
+
 function formatDate(iso: string): string {
   const [y, m, d] = iso.split("-");
   return `${d}/${m}/${y.slice(2)}`;
+}
+
+function formatCommentDate(iso: string): string {
+  const d = new Date(iso);
+  return d.toLocaleDateString(undefined, { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" });
 }
 
 type KanbanCardProps = {
@@ -47,6 +63,10 @@ export const KanbanCard = ({ card, boardLabels = [], onDelete, onUpdate, onAssig
   );
   const [checklist, setChecklist] = useState<ChecklistItem[]>(card.checklist ?? []);
   const [newItemText, setNewItemText] = useState("");
+  const [comments, setComments] = useState<ApiComment[]>([]);
+  const [commentsLoaded, setCommentsLoaded] = useState(false);
+  const [newCommentText, setNewCommentText] = useState("");
+  const [postingComment, setPostingComment] = useState(false);
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: card.id, disabled: isEditing });
@@ -61,7 +81,36 @@ export const KanbanCard = ({ card, boardLabels = [], onDelete, onUpdate, onAssig
     setEditStoryPoints(card.story_points != null ? String(card.story_points) : "");
     setChecklist(card.checklist ?? []);
     setNewItemText("");
+    setNewCommentText("");
     setIsEditing(true);
+    // Lazy-load comments when modal opens
+    if (!commentsLoaded) {
+      listComments(card.id)
+        .then((cs) => { setComments(cs); setCommentsLoaded(true); })
+        .catch(() => {});
+    }
+  };
+
+  const handleAddComment = async () => {
+    const text = newCommentText.trim();
+    if (!text) return;
+    setPostingComment(true);
+    try {
+      const c = await addComment(card.id, text);
+      setComments((prev) => [...prev, c]);
+      setNewCommentText("");
+    } finally {
+      setPostingComment(false);
+    }
+  };
+
+  const handleDeleteComment = async (commentId: number) => {
+    setComments((prev) => prev.filter((c) => c.id !== commentId));
+    try {
+      await deleteComment(card.id, commentId);
+    } catch {
+      // silently ignore
+    }
   };
 
   const handleAddChecklistItem = async () => {
@@ -110,6 +159,8 @@ export const KanbanCard = ({ card, boardLabels = [], onDelete, onUpdate, onAssig
 
   const p = PRIORITY_CONFIG[card.priority] ?? PRIORITY_CONFIG.none;
   const overdue = isOverdue(card.due_date);
+  const daysLeft = daysUntilDue(card.due_date);
+  const dueSoon = !overdue && daysLeft !== null && daysLeft >= 0 && daysLeft <= 3;
 
   return (
     <>
@@ -120,9 +171,11 @@ export const KanbanCard = ({ card, boardLabels = [], onDelete, onUpdate, onAssig
           "rounded-2xl border bg-white px-4 py-3 shadow-[0_2px_12px_rgba(3,33,71,0.07)]",
           "transition-all duration-150 cursor-grab active:cursor-grabbing",
           isDragging && "opacity-60 shadow-[0_8px_24px_rgba(3,33,71,0.14)] scale-[1.02]",
-          card.priority === "urgent" && "border-red-200",
-          card.priority === "high" && "border-orange-200",
-          card.priority !== "urgent" && card.priority !== "high" && "border-transparent"
+          overdue && "border-red-300 bg-red-50/30",
+          !overdue && dueSoon && "border-amber-300",
+          !overdue && !dueSoon && card.priority === "urgent" && "border-red-200",
+          !overdue && !dueSoon && card.priority === "high" && "border-orange-200",
+          !overdue && !dueSoon && card.priority !== "urgent" && card.priority !== "high" && "border-transparent"
         )}
         {...attributes}
         {...listeners}
@@ -210,9 +263,10 @@ export const KanbanCard = ({ card, boardLabels = [], onDelete, onUpdate, onAssig
         {card.due_date && (
           <p className={clsx(
             "mt-2 text-[10px] font-semibold",
-            overdue ? "text-red-500" : "text-[var(--gray-text)]"
+            overdue ? "text-red-500" : dueSoon ? "text-amber-600" : "text-[var(--gray-text)]"
           )}>
-            {overdue ? "⚠ Overdue · " : "Due "}{formatDate(card.due_date)}
+            {overdue ? "⚠ Overdue · " : dueSoon ? (daysLeft === 0 ? "⏰ Today · " : `⏰ ${daysLeft}d left · `) : "Due "}
+            {formatDate(card.due_date)}
           </p>
         )}
       </article>
@@ -388,6 +442,70 @@ export const KanbanCard = ({ card, boardLabels = [], onDelete, onUpdate, onAssig
                     className="rounded-xl border border-[var(--stroke)] px-3 py-1.5 text-xs font-semibold text-[var(--gray-text)] transition hover:border-[var(--primary-blue)] hover:text-[var(--primary-blue)] disabled:opacity-40"
                   >
                     Add
+                  </button>
+                </div>
+              </div>
+
+              {/* Comments */}
+              <div className="flex flex-col gap-2">
+                <label className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--gray-text)]">
+                  Comments
+                  {comments.length > 0 && <span className="ml-2 normal-case font-normal">{comments.length}</span>}
+                </label>
+
+                {/* Comment list */}
+                {comments.length > 0 && (
+                  <ul className="flex max-h-36 flex-col gap-2 overflow-y-auto">
+                    {comments.map((c) => (
+                      <li key={c.id} className="rounded-xl bg-[var(--surface)] px-3 py-2">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-1.5">
+                            <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--primary-blue)] text-[9px] font-bold text-white">
+                              {c.author[0].toUpperCase()}
+                            </span>
+                            <span className="text-[10px] font-semibold text-[var(--navy-dark)]">{c.author}</span>
+                            <span className="text-[9px] text-[var(--gray-text)]">{formatCommentDate(c.created_at)}</span>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteComment(c.id)}
+                            className="flex-shrink-0 rounded-full p-0.5 text-[var(--gray-text)] hover:text-red-500"
+                            aria-label={`Delete comment by ${c.author}`}
+                          >
+                            <svg width="10" height="10" viewBox="0 0 12 12" fill="none">
+                              <path d="M9 3L3 9M3 3l6 6" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+                            </svg>
+                          </button>
+                        </div>
+                        <p className="mt-1 text-xs leading-5 text-[var(--gray-text)]">{c.text}</p>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+
+                {/* Add comment */}
+                <div className="flex gap-2">
+                  <textarea
+                    placeholder="Add a comment..."
+                    value={newCommentText}
+                    onChange={(e) => setNewCommentText(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" && !e.shiftKey) {
+                        e.preventDefault();
+                        handleAddComment();
+                      }
+                    }}
+                    rows={2}
+                    className="flex-1 resize-none rounded-xl border border-[var(--stroke)] px-3 py-1.5 text-sm text-[var(--navy-dark)] outline-none focus:border-[var(--primary-blue)]"
+                    aria-label="New comment"
+                  />
+                  <button
+                    type="button"
+                    onClick={handleAddComment}
+                    disabled={postingComment || !newCommentText.trim()}
+                    className="self-end rounded-xl border border-[var(--stroke)] px-3 py-1.5 text-xs font-semibold text-[var(--gray-text)] transition hover:border-[var(--primary-blue)] hover:text-[var(--primary-blue)] disabled:opacity-40"
+                  >
+                    Post
                   </button>
                 </div>
               </div>

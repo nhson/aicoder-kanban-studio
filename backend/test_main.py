@@ -805,3 +805,67 @@ def test_checklist_cascades_on_card_delete(authed_client):
     res = authed_client.get(f"/api/board/cards/{card['id']}/checklist")
     assert res.status_code == 404
     assert item["id"] is not None  # confirm item was created
+
+
+# --- Comments ---
+
+def test_comments_empty_by_default(authed_client):
+    card = _make_card(authed_client)
+    res = authed_client.get(f"/api/board/cards/{card['id']}/comments")
+    assert res.status_code == 200
+    assert res.json() == []
+
+
+def test_create_comment(authed_client):
+    card = _make_card(authed_client)
+    res = authed_client.post(f"/api/board/cards/{card['id']}/comments", json={"text": "Looks good!"})
+    assert res.status_code == 201
+    data = res.json()
+    assert data["text"] == "Looks good!"
+    assert data["author"] == "user"
+    assert "id" in data
+    assert "created_at" in data
+
+
+def test_list_comments(authed_client):
+    card = _make_card(authed_client)
+    authed_client.post(f"/api/board/cards/{card['id']}/comments", json={"text": "First"})
+    authed_client.post(f"/api/board/cards/{card['id']}/comments", json={"text": "Second"})
+    comments = authed_client.get(f"/api/board/cards/{card['id']}/comments").json()
+    assert len(comments) == 2
+    assert comments[0]["text"] == "First"
+    assert comments[1]["text"] == "Second"
+
+
+def test_delete_own_comment(authed_client):
+    card = _make_card(authed_client)
+    comment = authed_client.post(f"/api/board/cards/{card['id']}/comments", json={"text": "Remove me"}).json()
+    res = authed_client.delete(f"/api/board/cards/{card['id']}/comments/{comment['id']}")
+    assert res.status_code == 200
+    comments = authed_client.get(f"/api/board/cards/{card['id']}/comments").json()
+    assert len(comments) == 0
+
+
+def test_comment_empty_text_rejected(authed_client):
+    card = _make_card(authed_client)
+    res = authed_client.post(f"/api/board/cards/{card['id']}/comments", json={"text": "  "})
+    assert res.status_code == 422
+
+
+def test_comment_not_found(authed_client):
+    card = _make_card(authed_client)
+    res = authed_client.delete(f"/api/board/cards/{card['id']}/comments/9999")
+    assert res.status_code == 404
+
+
+def test_comments_require_auth(client):
+    res = client.get("/api/board/cards/1/comments")
+    assert res.status_code == 401
+
+
+def test_comments_cascade_on_card_delete(authed_client):
+    card = _make_card(authed_client)
+    authed_client.post(f"/api/board/cards/{card['id']}/comments", json={"text": "Will be gone"})
+    authed_client.delete(f"/api/board/cards/{card['id']}")
+    res = authed_client.get(f"/api/board/cards/{card['id']}/comments")
+    assert res.status_code == 404

@@ -62,6 +62,13 @@ def init_schema(conn: sqlite3.Connection) -> None:
             done     INTEGER NOT NULL DEFAULT 0,
             position INTEGER NOT NULL DEFAULT 0
         );
+        CREATE TABLE IF NOT EXISTS card_comments (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            card_id    INTEGER NOT NULL REFERENCES cards(id) ON DELETE CASCADE,
+            author     TEXT NOT NULL,
+            text       TEXT NOT NULL,
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
     """)
     # Migrations for existing schemas
     user_cols = [row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()]

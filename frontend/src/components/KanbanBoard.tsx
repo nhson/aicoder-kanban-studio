@@ -572,6 +572,38 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
                     {column.title}
                   </span>
                 ))}
+                {board && (
+                  <button
+                    onClick={() => {
+                      const data = {
+                        board: activeBoard?.name,
+                        exported_at: new Date().toISOString(),
+                        columns: board.columns.map((col) => ({
+                          title: col.title,
+                          cards: col.cardIds.map((id) => {
+                            const c = board.cards[id];
+                            return { title: c.title, details: c.details, priority: c.priority, due_date: c.due_date, story_points: c.story_points, labels: c.labels.map((l) => l.name), checklist: c.checklist };
+                          }),
+                        })),
+                      };
+                      const blob = new Blob([JSON.stringify(data, null, 2)], { type: "application/json" });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = `${activeBoard?.name ?? "board"}.json`;
+                      a.click();
+                      URL.revokeObjectURL(url);
+                    }}
+                    className="flex items-center gap-1.5 rounded-full border border-[var(--stroke)] px-3 py-1.5 text-[10px] font-semibold text-[var(--gray-text)] transition-colors hover:border-[var(--primary-blue)] hover:text-[var(--primary-blue)]"
+                    title="Export board as JSON"
+                    aria-label="Export board"
+                  >
+                    <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+                      <path d="M6 1v7M3 6l3 3 3-3M1 10h10" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+                    </svg>
+                    Export
+                  </button>
+                )}
               </div>
             </div>
 
