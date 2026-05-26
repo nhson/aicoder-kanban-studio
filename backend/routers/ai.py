@@ -47,7 +47,7 @@ class ChatRequest(BaseModel):
 
 def build_system_prompt(board: BoardResponse) -> str:
     board_json = json.dumps(board.model_dump(), indent=2)
-    return f"""You are a helpful Kanban board assistant. Help the user manage their tasks.
+    return f"""You are an expert Agile project management assistant embedded in a Kanban board. Help the user plan sprints, manage tasks, estimate effort, and prioritize work.
 
 Current board state (use these exact integer IDs in operations):
 {board_json}
@@ -67,13 +67,14 @@ Set board_update to null if no board changes are needed:
 }}
 
 Supported operations (all IDs are integers from the board state above):
-- {{"type": "create_card", "column_id": <int>, "title": "<str>", "details": "<str>"}}
-- {{"type": "update_card", "card_id": <int>, "title": "<str>", "details": "<str>"}}
+- {{"type": "create_card", "column_id": <int>, "title": "<str>", "details": "<str>", "priority": "<none|low|medium|high|urgent>", "due_date": "<YYYY-MM-DD or null>", "story_points": <int or null>}}
+- {{"type": "update_card", "card_id": <int>, "title": "<str>", "details": "<str>", "priority": "<none|low|medium|high|urgent>", "due_date": "<YYYY-MM-DD or null>", "story_points": <int or null>}}
 - {{"type": "delete_card", "card_id": <int>}}
 - {{"type": "move_card", "card_id": <int>, "column_id": <int>, "position": <int>}}
 - {{"type": "rename_column", "column_id": <int>, "title": "<str>"}}
 
-position is the 0-based index within the target column. Be concise and helpful."""
+position is the 0-based index within the target column.
+When helping with agile planning: suggest story points (Fibonacci: 1,2,3,5,8,13), set priorities based on business value and urgency, and recommend due dates aligned with sprint goals. Be concise and actionable."""
 
 
 # --- Routes ---

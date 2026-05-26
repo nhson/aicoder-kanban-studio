@@ -35,17 +35,27 @@ def init_schema(conn: sqlite3.Connection) -> None:
             position INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS cards (
-            id        INTEGER PRIMARY KEY AUTOINCREMENT,
-            column_id INTEGER NOT NULL REFERENCES columns(id) ON DELETE CASCADE,
-            title     TEXT NOT NULL,
-            details   TEXT NOT NULL DEFAULT '',
-            position  INTEGER NOT NULL
+            id          INTEGER PRIMARY KEY AUTOINCREMENT,
+            column_id   INTEGER NOT NULL REFERENCES columns(id) ON DELETE CASCADE,
+            title       TEXT NOT NULL,
+            details     TEXT NOT NULL DEFAULT '',
+            position    INTEGER NOT NULL,
+            priority    TEXT NOT NULL DEFAULT 'none',
+            due_date    TEXT,
+            story_points INTEGER
         );
     """)
-    # Migrate existing users table if password_hash column missing
-    cols = [row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()]
-    if "password_hash" not in cols:
+    # Migrations for existing schemas
+    user_cols = [row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()]
+    if "password_hash" not in user_cols:
         conn.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
+    card_cols = [row[1] for row in conn.execute("PRAGMA table_info(cards)").fetchall()]
+    if "priority" not in card_cols:
+        conn.execute("ALTER TABLE cards ADD COLUMN priority TEXT NOT NULL DEFAULT 'none'")
+    if "due_date" not in card_cols:
+        conn.execute("ALTER TABLE cards ADD COLUMN due_date TEXT")
+    if "story_points" not in card_cols:
+        conn.execute("ALTER TABLE cards ADD COLUMN story_points INTEGER")
     conn.commit()
 
 

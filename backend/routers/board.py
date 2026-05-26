@@ -12,11 +12,17 @@ router = APIRouter(prefix="/api/board")
 
 # --- Models ---
 
+VALID_PRIORITIES = {"none", "low", "medium", "high", "urgent"}
+
+
 class CardResponse(BaseModel):
     id: int
     title: str
     details: str
     position: int
+    priority: str = "none"
+    due_date: str | None = None
+    story_points: int | None = None
 
 
 class ColumnResponse(BaseModel):
@@ -34,15 +40,25 @@ class RenameColumnRequest(BaseModel):
     title: str
 
 
+class CreateColumnRequest(BaseModel):
+    title: str
+
+
 class CreateCardRequest(BaseModel):
     column_id: int
     title: str
     details: str = ""
+    priority: str = "none"
+    due_date: str | None = None
+    story_points: int | None = None
 
 
 class UpdateCardRequest(BaseModel):
     title: str
     details: str
+    priority: str = "none"
+    due_date: str | None = None
+    story_points: int | None = None
 
 
 class MoveCardRequest(BaseModel):
@@ -57,6 +73,9 @@ class CreateCardOp(BaseModel):
     column_id: int
     title: str
     details: str = ""
+    priority: str = "none"
+    due_date: str | None = None
+    story_points: int | None = None
 
 
 class UpdateCardOp(BaseModel):
@@ -64,6 +83,9 @@ class UpdateCardOp(BaseModel):
     card_id: int
     title: str
     details: str
+    priority: str = "none"
+    due_date: str | None = None
+    story_points: int | None = None
 
 
 class DeleteCardOp(BaseModel):
@@ -161,7 +183,7 @@ def fetch_board(username: str, conn: sqlite3.Connection, board_id: int | None = 
     columns = []
     for col in cols:
         cards = conn.execute(
-            "SELECT id, title, details, position FROM cards WHERE column_id = ? ORDER BY position",
+            "SELECT id, title, details, position, priority, due_date, story_points FROM cards WHERE column_id = ? ORDER BY position",
             (col["id"],),
         ).fetchall()
         columns.append(
@@ -219,14 +241,14 @@ def apply_operation(op: BoardOp, board_id: int, conn: sqlite3.Connection) -> Non
             (op.column_id,),
         ).fetchone()[0]
         conn.execute(
-            "INSERT INTO cards (column_id, title, details, position) VALUES (?, ?, ?, ?)",
-            (op.column_id, op.title, op.details, max_pos + 1),
+            "INSERT INTO cards (column_id, title, details, position, priority, due_date, story_points) VALUES (?, ?, ?, ?, ?, ?, ?)",
+            (op.column_id, op.title, op.details, max_pos + 1, op.priority, op.due_date, op.story_points),
         )
     elif isinstance(op, UpdateCardOp):
         verify_card_ownership(op.card_id, board_id, conn)
         conn.execute(
-            "UPDATE cards SET title = ?, details = ? WHERE id = ?",
-            (op.title, op.details, op.card_id),
+            "UPDATE cards SET title = ?, details = ?, priority = ?, due_date = ?, story_points = ? WHERE id = ?",
+            (op.title, op.details, op.priority, op.due_date, op.story_points, op.card_id),
         )
     elif isinstance(op, DeleteCardOp):
         verify_card_ownership(op.card_id, board_id, conn)
@@ -260,6 +282,25 @@ def get_board(
     return fetch_board(username, conn, board_id)
 
 
+@router.post("/columns", status_code=201)
+def create_column(
+    body: CreateColumnRequest,
+    username: Annotated[str, Depends(get_current_user)],
+    conn: sqlite3.Connection = Depends(db_conn),
+    board_id: int | None = None,
+):
+    bid = get_user_board_id(username, conn, board_id)
+    max_pos = conn.execute(
+        "SELECT COALESCE(MAX(position), -1) FROM columns WHERE board_id = ?", (bid,)
+    ).fetchone()[0]
+    cur = conn.execute(
+        "INSERT INTO columns (board_id, title, position) VALUES (?, ?, ?)",
+        (bid, body.title.strip() or "New Column", max_pos + 1),
+    )
+    conn.commit()
+    return {"id": cur.lastrowid, "title": body.title.strip() or "New Column", "position": max_pos + 1, "cards": []}
+
+
 @router.put("/columns/{column_id}")
 def rename_column(
     column_id: int,
@@ -273,20 +314,40 @@ def rename_column(
     return {"ok": True}
 
 
+@router.delete("/columns/{column_id}")
+def delete_column(
+    column_id: int,
+    username: Annotated[str, Depends(get_current_user)],
+    conn: sqlite3.Connection = Depends(db_conn),
+):
+    verify_column_belongs_to_user(column_id, username, conn)
+    # Get board_id for this column to check we won't leave < 1 column
+    row = conn.execute("SELECT board_id FROM columns WHERE id = ?", (column_id,)).fetchone()
+    total = conn.execute("SELECT COUNT(*) FROM columns WHERE board_id = ?", (row["board_id"],)).fetchone()[0]
+    if total <= 1:
+        raise HTTPException(status_code=400, detail="Cannot delete the only column")
+    # Cascade deletes cards due to FK
+    conn.execute("DELETE FROM columns WHERE id = ?", (column_id,))
+    conn.commit()
+    return {"ok": True}
+
+
 @router.post("/cards", status_code=201)
 def create_card(
     body: CreateCardRequest,
     username: Annotated[str, Depends(get_current_user)],
     conn: sqlite3.Connection = Depends(db_conn),
 ):
+    if body.priority not in VALID_PRIORITIES:
+        raise HTTPException(status_code=422, detail=f"Invalid priority: {body.priority}")
     verify_column_belongs_to_user(body.column_id, username, conn)
     max_pos = conn.execute(
         "SELECT COALESCE(MAX(position), -1) FROM cards WHERE column_id = ?",
         (body.column_id,),
     ).fetchone()[0]
     cur = conn.execute(
-        "INSERT INTO cards (column_id, title, details, position) VALUES (?, ?, ?, ?)",
-        (body.column_id, body.title, body.details, max_pos + 1),
+        "INSERT INTO cards (column_id, title, details, position, priority, due_date, story_points) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        (body.column_id, body.title, body.details, max_pos + 1, body.priority, body.due_date, body.story_points),
     )
     conn.commit()
     return {
@@ -295,6 +356,9 @@ def create_card(
         "title": body.title,
         "details": body.details,
         "position": max_pos + 1,
+        "priority": body.priority,
+        "due_date": body.due_date,
+        "story_points": body.story_points,
     }
 
 
@@ -305,10 +369,12 @@ def update_card(
     username: Annotated[str, Depends(get_current_user)],
     conn: sqlite3.Connection = Depends(db_conn),
 ):
+    if body.priority not in VALID_PRIORITIES:
+        raise HTTPException(status_code=422, detail=f"Invalid priority: {body.priority}")
     verify_card_belongs_to_user(card_id, username, conn)
     conn.execute(
-        "UPDATE cards SET title = ?, details = ? WHERE id = ?",
-        (body.title, body.details, card_id),
+        "UPDATE cards SET title = ?, details = ?, priority = ?, due_date = ?, story_points = ? WHERE id = ?",
+        (body.title, body.details, body.priority, body.due_date, body.story_points, card_id),
     )
     conn.commit()
     return {"ok": True}

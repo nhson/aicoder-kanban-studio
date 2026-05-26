@@ -496,3 +496,111 @@ def test_board_card_count(client):
     client.post("/api/board/cards", json={"column_id": col_id, "title": "T2", "details": ""})
     boards = client.get("/api/boards").json()
     assert boards[0]["card_count"] == 2
+
+
+# --- Card agile fields ---
+
+def test_create_card_with_priority(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    res = authed_client.post("/api/board/cards", json={
+        "column_id": col_id, "title": "Urgent task", "details": "",
+        "priority": "urgent", "due_date": "2026-06-01", "story_points": 5
+    })
+    assert res.status_code == 201
+    data = res.json()
+    assert data["priority"] == "urgent"
+    assert data["due_date"] == "2026-06-01"
+    assert data["story_points"] == 5
+
+
+def test_create_card_invalid_priority(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    res = authed_client.post("/api/board/cards", json={
+        "column_id": col_id, "title": "Bad priority", "details": "", "priority": "critical"
+    })
+    assert res.status_code == 422
+
+
+def test_card_fields_persist(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    authed_client.post("/api/board/cards", json={
+        "column_id": col_id, "title": "Feature", "details": "desc",
+        "priority": "high", "due_date": "2026-07-15", "story_points": 8
+    })
+    card = authed_client.get("/api/board").json()["columns"][0]["cards"][0]
+    assert card["priority"] == "high"
+    assert card["due_date"] == "2026-07-15"
+    assert card["story_points"] == 8
+
+
+def test_update_card_with_priority(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    card = authed_client.post("/api/board/cards", json={"column_id": col_id, "title": "T", "details": ""}).json()
+    res = authed_client.put(f"/api/board/cards/{card['id']}", json={
+        "title": "T", "details": "", "priority": "medium", "due_date": "2026-08-01", "story_points": 3
+    })
+    assert res.status_code == 200
+    updated = next(
+        c for col in authed_client.get("/api/board").json()["columns"]
+        for c in col["cards"] if c["id"] == card["id"]
+    )
+    assert updated["priority"] == "medium"
+    assert updated["story_points"] == 3
+
+
+def test_default_card_priority_is_none(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    authed_client.post("/api/board/cards", json={"column_id": col_id, "title": "Plain", "details": ""})
+    card = authed_client.get("/api/board").json()["columns"][0]["cards"][0]
+    assert card["priority"] == "none"
+    assert card["due_date"] is None
+    assert card["story_points"] is None
+
+
+# --- Column management ---
+
+def test_create_column(authed_client):
+    board = authed_client.get("/api/board").json()
+    board_id = board["columns"][0]["id"]  # just need auth
+    res = authed_client.post("/api/board/columns?board_id=", json={"title": "QA"})
+    # board_id param is optional; no board_id param → uses first board
+    res2 = authed_client.post("/api/board/columns", json={"title": "QA"})
+    assert res2.status_code == 201
+    assert res2.json()["title"] == "QA"
+
+
+def test_create_column_appears_in_board(authed_client):
+    authed_client.post("/api/board/columns", json={"title": "Staging"})
+    cols = authed_client.get("/api/board").json()["columns"]
+    titles = [c["title"] for c in cols]
+    assert "Staging" in titles
+
+
+def test_delete_column(authed_client):
+    authed_client.post("/api/board/columns", json={"title": "To Delete"})
+    cols = authed_client.get("/api/board").json()["columns"]
+    target = next(c for c in cols if c["title"] == "To Delete")
+    res = authed_client.delete(f"/api/board/columns/{target['id']}")
+    assert res.status_code == 200
+    remaining = [c["title"] for c in authed_client.get("/api/board").json()["columns"]]
+    assert "To Delete" not in remaining
+
+
+def test_cannot_delete_only_column(authed_client):
+    # Get all columns and delete until 1 remains
+    cols = authed_client.get("/api/board").json()["columns"]
+    for col in cols[1:]:
+        authed_client.delete(f"/api/board/columns/{col['id']}")
+    last_col = authed_client.get("/api/board").json()["columns"][0]
+    res = authed_client.delete(f"/api/board/columns/{last_col['id']}")
+    assert res.status_code == 400
+
+
+def test_delete_column_removes_its_cards(authed_client):
+    authed_client.post("/api/board/columns", json={"title": "Temp"})
+    cols = authed_client.get("/api/board").json()["columns"]
+    temp = next(c for c in cols if c["title"] == "Temp")
+    authed_client.post("/api/board/cards", json={"column_id": temp["id"], "title": "Card in temp", "details": ""})
+    authed_client.delete(f"/api/board/columns/{temp['id']}")
+    all_cards = [c for col in authed_client.get("/api/board").json()["columns"] for c in col["cards"]]
+    assert not any(c["title"] == "Card in temp" for c in all_cards)

@@ -77,7 +77,7 @@ describe("KanbanBoard", () => {
   });
 
   it("adds and removes a card", async () => {
-    const createdCard = { id: 100, title: "New card", details: "Notes", position: 0 };
+    const createdCard = { id: 100, title: "New card", details: "Notes", position: 0, priority: "none", due_date: null, story_points: null };
     vi.stubGlobal("fetch", makeFetch({ createdCard }));
 
     render(

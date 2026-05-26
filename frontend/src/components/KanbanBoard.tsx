@@ -31,9 +31,12 @@ import {
   updateCard as apiUpdateCard,
   deleteCard as apiDeleteCard,
   moveCard as apiMoveCard,
+  addColumn as apiAddColumn,
+  deleteColumn as apiDeleteColumn,
   ApiError,
   type ApiBoardSummary,
 } from "@/lib/api";
+import type { Priority } from "@/lib/kanban";
 
 interface Props {
   onLogout: () => void;
@@ -220,10 +223,46 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
     }, 500);
   };
 
-  const handleAddCard = async (columnId: string, title: string, details: string) => {
+  const handleAddColumn = async () => {
+    try {
+      const apiCol = await apiAddColumn("New Column", activeBoardId ?? undefined);
+      const newColId = `col-${apiCol.id}`;
+      setBoard((prev) =>
+        prev
+          ? {
+              ...prev,
+              columns: [...prev.columns, { id: newColId, title: apiCol.title, cardIds: [] }],
+            }
+          : null
+      );
+    } catch (e) {
+      handleApiError(e, "Failed to add column.");
+    }
+  };
+
+  const handleDeleteColumn = async (columnId: string) => {
+    try {
+      await apiDeleteColumn(columnId);
+      setBoard((prev) => {
+        if (!prev) return null;
+        const removedCardIds = prev.columns.find((c) => c.id === columnId)?.cardIds ?? [];
+        const { ...restCards } = prev.cards;
+        removedCardIds.forEach((id) => delete restCards[id]);
+        return {
+          ...prev,
+          cards: restCards,
+          columns: prev.columns.filter((c) => c.id !== columnId),
+        };
+      });
+    } catch (e) {
+      handleApiError(e, "Failed to delete column.");
+    }
+  };
+
+  const handleAddCard = async (columnId: string, title: string, details: string, priority: Priority = "none", dueDate: string | null = null, storyPoints: number | null = null) => {
     if (!board) return;
     try {
-      const apiCard = await apiCreateCard(columnId, title, details);
+      const apiCard = await apiCreateCard(columnId, title, details, priority, dueDate, storyPoints);
       const id = `card-${apiCard.id}`;
       setBoard((prev) => {
         if (!prev) return null;
@@ -231,7 +270,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
           ...prev,
           cards: {
             ...prev.cards,
-            [id]: { id, title: apiCard.title, details: apiCard.details },
+            [id]: { id, title: apiCard.title, details: apiCard.details, priority: apiCard.priority, due_date: apiCard.due_date, story_points: apiCard.story_points },
           },
           columns: prev.columns.map((col) =>
             col.id === columnId
@@ -251,14 +290,14 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
     }
   };
 
-  const handleUpdateCard = async (cardId: string, title: string, details: string) => {
+  const handleUpdateCard = async (cardId: string, title: string, details: string, priority: Priority = "none", dueDate: string | null = null, storyPoints: number | null = null) => {
     const prev = board?.cards[cardId];
     setBoard((b) => {
       if (!b) return null;
-      return { ...b, cards: { ...b.cards, [cardId]: { ...b.cards[cardId], title, details } } };
+      return { ...b, cards: { ...b.cards, [cardId]: { ...b.cards[cardId], title, details, priority, due_date: dueDate, story_points: storyPoints } } };
     });
     try {
-      await apiUpdateCard(cardId, title, details);
+      await apiUpdateCard(cardId, title, details, priority, dueDate, storyPoints);
     } catch (e) {
       if (prev) setBoard((b) => b ? { ...b, cards: { ...b.cards, [cardId]: prev } } : null);
       handleApiError(e, "Failed to update card.");
@@ -370,7 +409,10 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
               onDragOver={handleDragOver}
               onDragEnd={handleDragEnd}
             >
-              <section className="grid gap-4" style={{ gridTemplateColumns: `repeat(${board.columns.length}, minmax(220px, 1fr))` }}>
+              <section
+                className="grid gap-4"
+                style={{ gridTemplateColumns: `repeat(${board.columns.length}, minmax(220px, 1fr)) 48px` }}
+              >
                 {board.columns.map((column) => (
                   <KanbanColumn
                     key={column.id}
@@ -380,9 +422,22 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
                     onAddCard={handleAddCard}
                     onDeleteCard={handleDeleteCard}
                     onUpdateCard={handleUpdateCard}
+                    onDeleteColumn={handleDeleteColumn}
                     isOver={overColumnId === column.id}
+                    canDelete={board.columns.length > 1}
                   />
                 ))}
+                {/* Add column button */}
+                <button
+                  onClick={handleAddColumn}
+                  className="flex h-12 w-12 flex-shrink-0 items-center justify-center self-start rounded-full border border-dashed border-[var(--stroke)] text-[var(--gray-text)] transition-colors hover:border-[var(--primary-blue)] hover:text-[var(--primary-blue)]"
+                  aria-label="Add column"
+                  title="Add column"
+                >
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
+                    <path d="M8 2v12M2 8h12" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                  </svg>
+                </button>
               </section>
               <DragOverlay>
                 {activeCardId && cardsById[activeCardId] ? (

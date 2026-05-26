@@ -6,11 +6,16 @@ export class ApiError extends Error {
   }
 }
 
+export type Priority = "none" | "low" | "medium" | "high" | "urgent";
+
 export interface ApiCard {
   id: number;
   title: string;
   details: string;
   position: number;
+  priority: Priority;
+  due_date: string | null;
+  story_points: number | null;
 }
 
 export interface ApiColumn {
@@ -37,7 +42,14 @@ export function apiBoardToState(api: ApiBoard): BoardData {
     const sorted = [...col.cards].sort((a, b) => a.position - b.position);
     sorted.forEach((c) => {
       const id = `card-${c.id}`;
-      cards[id] = { id, title: c.title, details: c.details };
+      cards[id] = {
+        id,
+        title: c.title,
+        details: c.details,
+        priority: c.priority,
+        due_date: c.due_date,
+        story_points: c.story_points,
+      };
     });
     return {
       id: `col-${col.id}`,
@@ -113,13 +125,23 @@ export async function renameColumn(columnId: string, title: string): Promise<voi
 export async function createCard(
   columnId: string,
   title: string,
-  details: string
+  details: string,
+  priority: Priority = "none",
+  dueDate: string | null = null,
+  storyPoints: number | null = null
 ): Promise<ApiCard> {
   return (
     await apiFetch("/api/board/cards", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ column_id: Number(colNum(columnId)), title, details }),
+      body: JSON.stringify({
+        column_id: Number(colNum(columnId)),
+        title,
+        details,
+        priority,
+        due_date: dueDate,
+        story_points: storyPoints,
+      }),
     })
   ).json();
 }
@@ -127,13 +149,31 @@ export async function createCard(
 export async function updateCard(
   cardId: string,
   title: string,
-  details: string
+  details: string,
+  priority: Priority = "none",
+  dueDate: string | null = null,
+  storyPoints: number | null = null
 ): Promise<void> {
   await apiFetch(`/api/board/cards/${cardNum(cardId)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title, details }),
+    body: JSON.stringify({ title, details, priority, due_date: dueDate, story_points: storyPoints }),
   });
+}
+
+export async function addColumn(title: string, boardId?: number): Promise<ApiColumn> {
+  const url = boardId ? `/api/board/columns?board_id=${boardId}` : "/api/board/columns";
+  return (
+    await apiFetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ title }),
+    })
+  ).json();
+}
+
+export async function deleteColumn(columnId: string): Promise<void> {
+  await apiFetch(`/api/board/columns/${colNum(columnId)}`, { method: "DELETE" });
 }
 
 export async function deleteCard(cardId: string): Promise<void> {

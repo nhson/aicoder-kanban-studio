@@ -2,114 +2,248 @@ import { useState } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import type { Card } from "@/lib/kanban";
+import type { Card, Priority } from "@/lib/kanban";
+
+const PRIORITY_CONFIG: Record<Priority, { label: string; cls: string; dot: string }> = {
+  none:   { label: "—",      cls: "bg-gray-100 text-gray-400",        dot: "bg-gray-300" },
+  low:    { label: "Low",    cls: "bg-sky-50 text-sky-600",            dot: "bg-sky-400" },
+  medium: { label: "Med",    cls: "bg-amber-50 text-amber-600",        dot: "bg-amber-400" },
+  high:   { label: "High",   cls: "bg-orange-50 text-orange-600",      dot: "bg-orange-500" },
+  urgent: { label: "Urgent", cls: "bg-red-50 text-red-600",            dot: "bg-red-500" },
+};
+
+function isOverdue(due: string | null): boolean {
+  if (!due) return false;
+  return new Date(due) < new Date(new Date().toDateString());
+}
+
+function formatDate(iso: string): string {
+  const [y, m, d] = iso.split("-");
+  return `${d}/${m}/${y.slice(2)}`;
+}
 
 type KanbanCardProps = {
   card: Card;
   onDelete: (cardId: string) => void;
-  onUpdate: (cardId: string, title: string, details: string) => void;
+  onUpdate: (cardId: string, title: string, details: string, priority: Priority, dueDate: string | null, storyPoints: number | null) => void;
 };
 
 export const KanbanCard = ({ card, onDelete, onUpdate }: KanbanCardProps) => {
   const [isEditing, setIsEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(card.title);
   const [editDetails, setEditDetails] = useState(card.details);
+  const [editPriority, setEditPriority] = useState<Priority>(card.priority);
+  const [editDueDate, setEditDueDate] = useState(card.due_date ?? "");
+  const [editStoryPoints, setEditStoryPoints] = useState<string>(
+    card.story_points != null ? String(card.story_points) : ""
+  );
 
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } =
     useSortable({ id: card.id, disabled: isEditing });
 
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-  };
+  const style = { transform: CSS.Transform.toString(transform), transition };
 
   const startEdit = () => {
     setEditTitle(card.title);
     setEditDetails(card.details);
+    setEditPriority(card.priority);
+    setEditDueDate(card.due_date ?? "");
+    setEditStoryPoints(card.story_points != null ? String(card.story_points) : "");
     setIsEditing(true);
   };
 
   const saveEdit = () => {
-    onUpdate(card.id, editTitle.trim() || card.title, editDetails.trim());
+    const sp = editStoryPoints ? parseInt(editStoryPoints, 10) : null;
+    onUpdate(
+      card.id,
+      editTitle.trim() || card.title,
+      editDetails.trim(),
+      editPriority,
+      editDueDate || null,
+      isNaN(sp as number) ? null : sp,
+    );
     setIsEditing(false);
   };
 
+  const p = PRIORITY_CONFIG[card.priority] ?? PRIORITY_CONFIG.none;
+  const overdue = isOverdue(card.due_date);
+
   return (
-    <article
-      ref={setNodeRef}
-      style={style}
-      className={clsx(
-        "rounded-2xl border border-transparent bg-white px-4 py-4 shadow-[0_12px_24px_rgba(3,33,71,0.08)]",
-        "transition-all duration-150",
-        isDragging && "opacity-60 shadow-[0_18px_32px_rgba(3,33,71,0.16)]"
-      )}
-      {...attributes}
-      {...listeners}
-      data-testid={`card-${card.id}`}
-    >
-      {isEditing ? (
-        <div className="flex flex-col gap-3">
-          <input
-            autoFocus
-            value={editTitle}
-            onChange={(e) => setEditTitle(e.target.value)}
-            className="w-full rounded-lg border border-[var(--stroke)] px-3 py-2 font-display text-sm font-semibold text-[var(--navy-dark)] outline-none focus:border-[var(--primary-blue)]"
-            aria-label="Card title"
-          />
-          <textarea
-            value={editDetails}
-            onChange={(e) => setEditDetails(e.target.value)}
-            rows={3}
-            className="w-full resize-none rounded-lg border border-[var(--stroke)] px-3 py-2 text-sm leading-6 text-[var(--gray-text)] outline-none focus:border-[var(--primary-blue)]"
-            aria-label="Card details"
-          />
-          <div className="flex gap-2">
+    <>
+      <article
+        ref={setNodeRef}
+        style={style}
+        className={clsx(
+          "rounded-2xl border bg-white px-4 py-3 shadow-[0_2px_12px_rgba(3,33,71,0.07)]",
+          "transition-all duration-150 cursor-grab active:cursor-grabbing",
+          isDragging && "opacity-60 shadow-[0_8px_24px_rgba(3,33,71,0.14)] scale-[1.02]",
+          card.priority === "urgent" && "border-red-200",
+          card.priority === "high" && "border-orange-200",
+          card.priority !== "urgent" && card.priority !== "high" && "border-transparent"
+        )}
+        {...attributes}
+        {...listeners}
+        data-testid={`card-${card.id}`}
+      >
+        {/* Priority + story points row */}
+        <div className="mb-2 flex items-center justify-between gap-2">
+          {card.priority !== "none" ? (
+            <span className={`flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${p.cls}`}>
+              <span className={`h-1.5 w-1.5 rounded-full ${p.dot}`} />
+              {p.label}
+            </span>
+          ) : (
+            <span />
+          )}
+          <div className="flex items-center gap-2">
+            {card.story_points != null && (
+              <span className="rounded-full bg-[var(--surface)] px-2 py-0.5 text-[10px] font-bold text-[var(--primary-blue)]">
+                {card.story_points} SP
+              </span>
+            )}
             <button
               type="button"
-              onClick={saveEdit}
-              className="flex-1 rounded-xl bg-[var(--primary-blue)] px-3 py-2 text-xs font-semibold text-white transition hover:opacity-90"
-            >
-              Save
-            </button>
-            <button
-              type="button"
-              onClick={() => setIsEditing(false)}
-              className="flex-1 rounded-xl border border-[var(--stroke)] px-3 py-2 text-xs font-semibold text-[var(--gray-text)] transition hover:border-[var(--navy-dark)]"
-            >
-              Cancel
-            </button>
-          </div>
-        </div>
-      ) : (
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h4 className="font-display text-base font-semibold text-[var(--navy-dark)]">
-              {card.title}
-            </h4>
-            <p className="mt-2 text-sm leading-6 text-[var(--gray-text)]">
-              {card.details}
-            </p>
-          </div>
-          <div className="flex flex-col gap-1">
-            <button
-              type="button"
-              onClick={startEdit}
-              className="rounded-full border border-transparent px-2 py-1 text-xs font-semibold text-[var(--gray-text)] transition hover:border-[var(--stroke)] hover:text-[var(--navy-dark)]"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => { e.stopPropagation(); startEdit(); }}
+              className="rounded-full p-1 text-[var(--gray-text)] transition-colors hover:bg-[var(--surface)] hover:text-[var(--navy-dark)]"
               aria-label={`Edit ${card.title}`}
             >
-              Edit
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+                <path d="M8.5 1.5l2 2-6 6H2.5v-2l6-6z" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
+              </svg>
             </button>
             <button
               type="button"
-              onClick={() => onDelete(card.id)}
-              className="rounded-full border border-transparent px-2 py-1 text-xs font-semibold text-[var(--gray-text)] transition hover:border-[var(--stroke)] hover:text-[var(--navy-dark)]"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => { e.stopPropagation(); onDelete(card.id); }}
+              className="rounded-full p-1 text-[var(--gray-text)] transition-colors hover:bg-red-50 hover:text-red-500"
               aria-label={`Delete ${card.title}`}
             >
-              Remove
+              <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+                <path d="M2 3h8M5 3V2h2v1M3 3l.5 7h5L9 3" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
             </button>
           </div>
         </div>
+
+        <h4 className="font-display text-sm font-semibold leading-snug text-[var(--navy-dark)]">
+          {card.title}
+        </h4>
+
+        {card.details && (
+          <p className="mt-1 text-xs leading-5 text-[var(--gray-text)] line-clamp-2">
+            {card.details}
+          </p>
+        )}
+
+        {card.due_date && (
+          <p className={clsx(
+            "mt-2 text-[10px] font-semibold",
+            overdue ? "text-red-500" : "text-[var(--gray-text)]"
+          )}>
+            {overdue ? "⚠ Overdue · " : "Due "}{formatDate(card.due_date)}
+          </p>
+        )}
+      </article>
+
+      {/* Edit modal */}
+      {isEditing && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 backdrop-blur-sm"
+          onPointerDown={() => setIsEditing(false)}
+        >
+          <div
+            className="mx-4 w-full max-w-md rounded-[24px] border border-[var(--stroke)] bg-white p-6 shadow-[var(--shadow)]"
+            onPointerDown={(e) => e.stopPropagation()}
+          >
+            <h3 className="font-display text-lg font-semibold text-[var(--navy-dark)]">Edit Card</h3>
+
+            <div className="mt-4 flex flex-col gap-4">
+              <div className="flex flex-col gap-1">
+                <label className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--gray-text)]">Title</label>
+                <input
+                  autoFocus
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                  className="rounded-xl border border-[var(--stroke)] px-3 py-2 text-sm font-semibold text-[var(--navy-dark)] outline-none focus:border-[var(--primary-blue)]"
+                  aria-label="Card title"
+                />
+              </div>
+
+              <div className="flex flex-col gap-1">
+                <label className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--gray-text)]">Details</label>
+                <textarea
+                  value={editDetails}
+                  onChange={(e) => setEditDetails(e.target.value)}
+                  rows={4}
+                  className="resize-none rounded-xl border border-[var(--stroke)] px-3 py-2 text-sm leading-6 text-[var(--gray-text)] outline-none focus:border-[var(--primary-blue)]"
+                  aria-label="Card details"
+                />
+              </div>
+
+              <div className="grid grid-cols-3 gap-3">
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--gray-text)]">Priority</label>
+                  <select
+                    value={editPriority}
+                    onChange={(e) => setEditPriority(e.target.value as Priority)}
+                    className="rounded-xl border border-[var(--stroke)] px-3 py-2 text-sm text-[var(--navy-dark)] outline-none focus:border-[var(--primary-blue)]"
+                    aria-label="Card priority"
+                  >
+                    <option value="none">None</option>
+                    <option value="low">Low</option>
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="urgent">Urgent</option>
+                  </select>
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--gray-text)]">Due Date</label>
+                  <input
+                    type="date"
+                    value={editDueDate}
+                    onChange={(e) => setEditDueDate(e.target.value)}
+                    className="rounded-xl border border-[var(--stroke)] px-3 py-2 text-sm text-[var(--navy-dark)] outline-none focus:border-[var(--primary-blue)]"
+                    aria-label="Card due date"
+                  />
+                </div>
+
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--gray-text)]">Story Pts</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="100"
+                    placeholder="—"
+                    value={editStoryPoints}
+                    onChange={(e) => setEditStoryPoints(e.target.value)}
+                    className="rounded-xl border border-[var(--stroke)] px-3 py-2 text-sm text-[var(--navy-dark)] outline-none focus:border-[var(--primary-blue)]"
+                    aria-label="Story points"
+                  />
+                </div>
+              </div>
+
+              <div className="flex gap-3 pt-1">
+                <button
+                  type="button"
+                  onClick={saveEdit}
+                  className="flex-1 rounded-xl bg-[var(--primary-blue)] px-4 py-2.5 text-sm font-semibold text-white transition hover:opacity-90"
+                >
+                  Save
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIsEditing(false)}
+                  className="flex-1 rounded-xl border border-[var(--stroke)] px-4 py-2.5 text-sm font-semibold text-[var(--gray-text)] transition hover:border-[var(--navy-dark)]"
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
-    </article>
+    </>
   );
 };

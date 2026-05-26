@@ -1,7 +1,12 @@
+export type Priority = "none" | "low" | "medium" | "high" | "urgent";
+
 export type Card = {
   id: string;
   title: string;
   details: string;
+  priority: Priority;
+  due_date: string | null;
+  story_points: number | null;
 };
 
 export type Column = {
