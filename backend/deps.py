@@ -11,9 +11,9 @@ if SECRET_KEY == "dev-secret-key":
 ALGORITHM = "HS256"
 
 
-def create_token() -> str:
+def create_token(username: str) -> str:
     payload = {
-        "sub": "user",
+        "sub": username,
         "exp": datetime.now(timezone.utc) + timedelta(hours=24),
     }
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)

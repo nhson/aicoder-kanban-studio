@@ -6,9 +6,10 @@ import { sendChat, type ChatMessage } from "@/lib/api";
 
 type Props = {
   onBoardUpdate: () => void;
+  boardId?: number;
 };
 
-export const AIChatWidget = ({ onBoardUpdate }: Props) => {
+export const AIChatWidget = ({ onBoardUpdate, boardId }: Props) => {
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -34,7 +35,7 @@ export const AIChatWidget = ({ onBoardUpdate }: Props) => {
     setLoading(true);
 
     try {
-      const res = await sendChat(text, history);
+      const res = await sendChat(text, history, boardId);
       setMessages([...next, { role: "assistant", content: res.reply }]);
       if (res.board_updated) {
         onBoardUpdate();

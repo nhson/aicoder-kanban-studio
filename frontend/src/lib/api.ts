@@ -24,6 +24,12 @@ export interface ApiBoard {
   columns: ApiColumn[];
 }
 
+export interface ApiBoardSummary {
+  id: number;
+  name: string;
+  card_count: number;
+}
+
 // Prefix column/card IDs so dnd-kit never sees a column id === card id
 export function apiBoardToState(api: ApiBoard): BoardData {
   const cards: BoardData["cards"] = {};
@@ -48,8 +54,49 @@ async function apiFetch(path: string, options?: RequestInit): Promise<Response> 
   return res;
 }
 
-export async function getBoard(): Promise<ApiBoard> {
-  return (await apiFetch("/api/board")).json();
+// --- Auth ---
+
+export async function register(username: string, password: string): Promise<void> {
+  await apiFetch("/api/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ username, password }),
+  });
+}
+
+// --- Boards ---
+
+export async function listBoards(): Promise<ApiBoardSummary[]> {
+  return (await apiFetch("/api/boards")).json();
+}
+
+export async function createBoard(name: string): Promise<ApiBoardSummary> {
+  return (
+    await apiFetch("/api/boards", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name }),
+    })
+  ).json();
+}
+
+export async function renameBoard(boardId: number, name: string): Promise<void> {
+  await apiFetch(`/api/boards/${boardId}`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name }),
+  });
+}
+
+export async function deleteBoard(boardId: number): Promise<void> {
+  await apiFetch(`/api/boards/${boardId}`, { method: "DELETE" });
+}
+
+// --- Board data ---
+
+export async function getBoard(boardId?: number): Promise<ApiBoard> {
+  const url = boardId ? `/api/board?board_id=${boardId}` : "/api/board";
+  return (await apiFetch(url)).json();
 }
 
 const colNum = (columnId: string) => columnId.replace(/^col-/, "");
@@ -117,13 +164,14 @@ export interface ChatResponse {
 
 export async function sendChat(
   message: string,
-  history: ChatMessage[]
+  history: ChatMessage[],
+  boardId?: number
 ): Promise<ChatResponse> {
   return (
     await apiFetch("/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ message, history }),
+      body: JSON.stringify({ message, history, board_id: boardId ?? null }),
     })
   ).json();
 }

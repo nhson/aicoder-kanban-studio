@@ -17,26 +17,36 @@ import {
 import { KanbanColumn } from "@/components/KanbanColumn";
 import { KanbanCardPreview } from "@/components/KanbanCardPreview";
 import { AIChatWidget } from "@/components/AIChatWidget";
+import { BoardSidebar } from "@/components/BoardSidebar";
 import { moveCard, type BoardData } from "@/lib/kanban";
 import {
   apiBoardToState,
   getBoard,
+  listBoards,
+  createBoard,
+  renameBoard,
+  deleteBoard,
   renameColumn as apiRenameColumn,
   createCard as apiCreateCard,
   updateCard as apiUpdateCard,
   deleteCard as apiDeleteCard,
   moveCard as apiMoveCard,
   ApiError,
+  type ApiBoardSummary,
 } from "@/lib/api";
 
 interface Props {
   onLogout: () => void;
   onSessionExpired: () => void;
+  username: string;
 }
 
-export const KanbanBoard = ({ onLogout, onSessionExpired }: Props) => {
+export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => {
+  const [boards, setBoards] = useState<ApiBoardSummary[]>([]);
+  const [activeBoardId, setActiveBoardId] = useState<number | null>(null);
   const [board, setBoard] = useState<BoardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [boardLoading, setBoardLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [activeCardId, setActiveCardId] = useState<string | null>(null);
   const [overColumnId, setOverColumnId] = useState<string | null>(null);
@@ -55,26 +65,83 @@ export const KanbanBoard = ({ onLogout, onSessionExpired }: Props) => {
     }
   };
 
-  const handleBoardUpdate = async () => {
-    try {
-      setBoard(apiBoardToState(await getBoard()));
-    } catch {
-      showError("Failed to refresh board after AI update.");
-    }
-  };
-
+  // Load boards list on mount
   useEffect(() => {
-    getBoard()
-      .then((api) => setBoard(apiBoardToState(api)))
-      .catch(() => setError("Failed to load board."))
+    listBoards()
+      .then((bs) => {
+        setBoards(bs);
+        if (bs.length > 0) setActiveBoardId(bs[0].id);
+      })
+      .catch(() => showError("Failed to load boards."))
       .finally(() => setLoading(false));
   }, []);
+
+  // Load board data when active board changes
+  useEffect(() => {
+    if (activeBoardId === null) return;
+    setBoardLoading(true);
+    getBoard(activeBoardId)
+      .then((api) => setBoard(apiBoardToState(api)))
+      .catch((e) => handleApiError(e, "Failed to load board."))
+      .finally(() => setBoardLoading(false));
+  }, [activeBoardId]);
 
   useEffect(() => {
     return () => {
       if (renameTimerRef.current) clearTimeout(renameTimerRef.current);
     };
   }, []);
+
+  const handleBoardUpdate = async () => {
+    if (activeBoardId === null) return;
+    try {
+      setBoard(apiBoardToState(await getBoard(activeBoardId)));
+      // Refresh card count in sidebar
+      const updated = await listBoards();
+      setBoards(updated);
+    } catch {
+      showError("Failed to refresh board after AI update.");
+    }
+  };
+
+  const handleSelectBoard = (id: number) => {
+    setActiveBoardId(id);
+    setBoard(null);
+  };
+
+  const handleCreateBoard = async (name: string) => {
+    try {
+      await createBoard(name);
+      const updated = await listBoards();
+      setBoards(updated);
+      const newBoard = updated.find((b) => b.name === name);
+      if (newBoard) setActiveBoardId(newBoard.id);
+    } catch (e) {
+      handleApiError(e, "Failed to create board.");
+    }
+  };
+
+  const handleRenameBoard = async (id: number, name: string) => {
+    try {
+      await renameBoard(id, name);
+      setBoards((bs) => bs.map((b) => (b.id === id ? { ...b, name } : b)));
+    } catch (e) {
+      handleApiError(e, "Failed to rename board.");
+    }
+  };
+
+  const handleDeleteBoard = async (id: number) => {
+    try {
+      await deleteBoard(id);
+      const updated = await listBoards();
+      setBoards(updated);
+      if (activeBoardId === id && updated.length > 0) {
+        setActiveBoardId(updated[0].id);
+      }
+    } catch (e) {
+      handleApiError(e, "Failed to delete board.");
+    }
+  };
 
   const sensors = useSensors(
     useSensor(PointerSensor, {
@@ -84,8 +151,6 @@ export const KanbanBoard = ({ onLogout, onSessionExpired }: Props) => {
 
   const cardsById = board?.cards ?? {};
 
-  // Prefer cards over columns when both are under the pointer; fall back to
-  // center distance so drops on empty columns are always detected.
   const collisionDetection: CollisionDetection = useCallback(
     (args) => {
       const columns = board?.columns ?? [];
@@ -175,6 +240,12 @@ export const KanbanBoard = ({ onLogout, onSessionExpired }: Props) => {
           ),
         };
       });
+      // Update card count in sidebar
+      setBoards((bs) =>
+        bs.map((b) =>
+          b.id === activeBoardId ? { ...b, card_count: b.card_count + 1 } : b
+        )
+      );
     } catch (e) {
       handleApiError(e, "Failed to add card.");
     }
@@ -211,123 +282,124 @@ export const KanbanBoard = ({ onLogout, onSessionExpired }: Props) => {
           ),
         };
       });
+      setBoards((bs) =>
+        bs.map((b) =>
+          b.id === activeBoardId ? { ...b, card_count: Math.max(0, b.card_count - 1) } : b
+        )
+      );
     } catch (e) {
       handleApiError(e, "Failed to delete card.");
     }
   };
 
+  const activeBoard = boards.find((b) => b.id === activeBoardId);
+
   if (loading) {
     return (
       <div className="flex min-h-screen items-center justify-center">
-        <p className="text-sm text-[var(--gray-text)]">Loading board...</p>
+        <p className="text-sm text-[var(--gray-text)]">Loading...</p>
       </div>
     );
   }
-
-  if (!board) {
-    return (
-      <div className="flex min-h-screen items-center justify-center">
-        <p className="text-sm text-red-500">{error ?? "Something went wrong."}</p>
-      </div>
-    );
-  }
-
-  const activeCard = activeCardId ? cardsById[activeCardId] : null;
 
   return (
-    <div className="relative overflow-hidden">
-      <div className="pointer-events-none absolute left-0 top-0 h-[420px] w-[420px] -translate-x-1/3 -translate-y-1/3 rounded-full bg-[radial-gradient(circle,_rgba(32,157,215,0.25)_0%,_rgba(32,157,215,0.05)_55%,_transparent_70%)]" />
-      <div className="pointer-events-none absolute bottom-0 right-0 h-[520px] w-[520px] translate-x-1/4 translate-y-1/4 rounded-full bg-[radial-gradient(circle,_rgba(117,57,145,0.18)_0%,_rgba(117,57,145,0.05)_55%,_transparent_75%)]" />
+    <div className="flex h-screen overflow-hidden">
+      <BoardSidebar
+        boards={boards}
+        activeBoardId={activeBoardId}
+        onSelectBoard={handleSelectBoard}
+        onCreateBoard={handleCreateBoard}
+        onRenameBoard={handleRenameBoard}
+        onDeleteBoard={handleDeleteBoard}
+        username={username}
+        onLogout={onLogout}
+      />
 
-      <main className="relative mx-auto flex min-h-screen max-w-[1500px] flex-col gap-10 px-6 pb-16 pt-12">
-        <header className="flex flex-col gap-6 rounded-[32px] border border-[var(--stroke)] bg-white/80 p-8 shadow-[var(--shadow)] backdrop-blur">
-          <div className="flex flex-wrap items-start justify-between gap-6">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-[0.35em] text-[var(--gray-text)]">
-                Single Board Kanban
-              </p>
-              <h1 className="mt-3 font-display text-4xl font-semibold text-[var(--navy-dark)]">
-                Kanban Studio
-              </h1>
-              <p className="mt-3 max-w-xl text-sm leading-6 text-[var(--gray-text)]">
-                Keep momentum visible. Rename columns, drag cards between stages,
-                and capture quick notes without getting buried in settings.
-              </p>
-            </div>
-            <div className="flex items-start gap-4">
-              <div className="rounded-2xl border border-[var(--stroke)] bg-[var(--surface)] px-5 py-4">
-                <p className="text-xs font-semibold uppercase tracking-[0.25em] text-[var(--gray-text)]">
-                  Focus
+      <div className="relative flex flex-1 flex-col overflow-hidden">
+        {/* Decorative gradients */}
+        <div className="pointer-events-none absolute left-0 top-0 h-[320px] w-[320px] -translate-x-1/3 -translate-y-1/3 rounded-full bg-[radial-gradient(circle,_rgba(32,157,215,0.15)_0%,_rgba(32,157,215,0.03)_55%,_transparent_70%)]" />
+        <div className="pointer-events-none absolute bottom-0 right-0 h-[420px] w-[420px] translate-x-1/4 translate-y-1/4 rounded-full bg-[radial-gradient(circle,_rgba(117,57,145,0.12)_0%,_rgba(117,57,145,0.03)_55%,_transparent_75%)]" />
+
+        <div className="relative flex flex-1 flex-col overflow-auto px-6 pb-16 pt-8">
+          {/* Board header */}
+          <header className="mb-6 flex flex-col gap-4 rounded-[24px] border border-[var(--stroke)] bg-white/80 p-6 shadow-[var(--shadow)] backdrop-blur">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <p className="text-xs font-semibold uppercase tracking-[0.35em] text-[var(--gray-text)]">
+                  Active Board
                 </p>
-                <p className="mt-2 text-lg font-semibold text-[var(--primary-blue)]">
-                  One board. Five columns. Zero clutter.
-                </p>
+                <h2 className="mt-2 font-display text-3xl font-semibold text-[var(--navy-dark)]">
+                  {activeBoard?.name ?? "Board"}
+                </h2>
               </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {board?.columns.map((column) => (
+                  <span
+                    key={column.id}
+                    className="flex items-center gap-1.5 rounded-full border border-[var(--stroke)] px-3 py-1.5 text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--navy-dark)]"
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-[var(--accent-yellow)]" />
+                    {column.title}
+                  </span>
+                ))}
+              </div>
+            </div>
+          </header>
+
+          {error && (
+            <div className="mb-4 flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-4 py-3">
+              <p className="text-sm text-red-600">{error}</p>
               <button
-                onClick={onLogout}
-                className="rounded-xl border border-[var(--stroke)] bg-[var(--surface)] px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-[var(--gray-text)] transition-colors hover:border-[var(--navy-dark)] hover:text-[var(--navy-dark)]"
+                onClick={() => setError(null)}
+                className="text-sm text-red-400 hover:text-red-600"
               >
-                Sign out
+                Dismiss
               </button>
             </div>
-          </div>
-          <div className="flex flex-wrap items-center gap-4">
-            {board.columns.map((column) => (
-              <div
-                key={column.id}
-                className="flex items-center gap-2 rounded-full border border-[var(--stroke)] px-4 py-2 text-xs font-semibold uppercase tracking-[0.2em] text-[var(--navy-dark)]"
-              >
-                <span className="h-2 w-2 rounded-full bg-[var(--accent-yellow)]" />
-                {column.title}
-              </div>
-            ))}
-          </div>
-        </header>
+          )}
 
-        {error && (
-          <div className="flex items-center justify-between rounded-xl border border-red-200 bg-red-50 px-4 py-3">
-            <p className="text-sm text-red-600">{error}</p>
-            <button
-              onClick={() => setError(null)}
-              className="text-sm text-red-400 hover:text-red-600"
+          {boardLoading || !board ? (
+            <div className="flex flex-1 items-center justify-center">
+              <p className="text-sm text-[var(--gray-text)]">Loading board...</p>
+            </div>
+          ) : (
+            <DndContext
+              sensors={sensors}
+              collisionDetection={collisionDetection}
+              onDragStart={handleDragStart}
+              onDragOver={handleDragOver}
+              onDragEnd={handleDragEnd}
             >
-              Dismiss
-            </button>
-          </div>
-        )}
+              <section className="grid gap-4" style={{ gridTemplateColumns: `repeat(${board.columns.length}, minmax(220px, 1fr))` }}>
+                {board.columns.map((column) => (
+                  <KanbanColumn
+                    key={column.id}
+                    column={column}
+                    cards={column.cardIds.map((cardId) => board.cards[cardId])}
+                    onRename={handleRenameColumn}
+                    onAddCard={handleAddCard}
+                    onDeleteCard={handleDeleteCard}
+                    onUpdateCard={handleUpdateCard}
+                    isOver={overColumnId === column.id}
+                  />
+                ))}
+              </section>
+              <DragOverlay>
+                {activeCardId && cardsById[activeCardId] ? (
+                  <div className="w-[240px]">
+                    <KanbanCardPreview card={cardsById[activeCardId]} />
+                  </div>
+                ) : null}
+              </DragOverlay>
+            </DndContext>
+          )}
+        </div>
 
-        <DndContext
-          sensors={sensors}
-          collisionDetection={collisionDetection}
-          onDragStart={handleDragStart}
-          onDragOver={handleDragOver}
-          onDragEnd={handleDragEnd}
-        >
-          <section className="grid gap-6 lg:grid-cols-5">
-            {board.columns.map((column) => (
-              <KanbanColumn
-                key={column.id}
-                column={column}
-                cards={column.cardIds.map((cardId) => board.cards[cardId])}
-                onRename={handleRenameColumn}
-                onAddCard={handleAddCard}
-                onDeleteCard={handleDeleteCard}
-                onUpdateCard={handleUpdateCard}
-                isOver={overColumnId === column.id}
-              />
-            ))}
-          </section>
-          <DragOverlay>
-            {activeCard ? (
-              <div className="w-[260px]">
-                <KanbanCardPreview card={activeCard} />
-              </div>
-            ) : null}
-          </DragOverlay>
-        </DndContext>
-
-        <AIChatWidget onBoardUpdate={handleBoardUpdate} />
-      </main>
+        <AIChatWidget
+          onBoardUpdate={handleBoardUpdate}
+          boardId={activeBoardId ?? undefined}
+        />
+      </div>
     </div>
   );
 };

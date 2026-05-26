@@ -40,6 +40,7 @@ class ChatMessage(BaseModel):
 class ChatRequest(BaseModel):
     message: str
     history: list[ChatMessage] = []
+    board_id: int | None = None
 
 
 # --- Helpers ---
@@ -105,7 +106,7 @@ def chat(
     if not api_key:
         raise HTTPException(status_code=500, detail="OPENROUTER_API_KEY not configured")
 
-    board = fetch_board(username, conn)
+    board = fetch_board(username, conn, body.board_id)
     messages = [{"role": "system", "content": build_system_prompt(board)}]
     for msg in body.history:
         messages.append({"role": msg.role, "content": msg.content})
@@ -131,7 +132,7 @@ def chat(
 
     board_updated = False
     if ai_resp.board_update and ai_resp.board_update.operations:
-        board_id = get_user_board_id(username, conn)
+        board_id = get_user_board_id(username, conn, body.board_id)
         for op in ai_resp.board_update.operations:
             try:
                 apply_operation(op, board_id, conn)

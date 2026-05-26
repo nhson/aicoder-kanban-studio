@@ -12,6 +12,8 @@ const mockBoard = {
   ],
 };
 
+const mockBoards = [{ id: 1, name: "My Board", card_count: 0 }];
+
 const makeResponse = (body: unknown = null, ok = true) =>
   Promise.resolve({
     ok,
@@ -19,20 +21,54 @@ const makeResponse = (body: unknown = null, ok = true) =>
     json: () => Promise.resolve(body),
   });
 
+function makeFetch(overrides: Record<string, unknown> = {}) {
+  return vi.fn().mockImplementation((url: string, opts?: RequestInit) => {
+    if (url === "/api/boards") return makeResponse(mockBoards);
+    if (url === "/api/board" || url.startsWith("/api/board?board_id="))
+      return makeResponse(mockBoard);
+    if (url === "/api/board/cards" && opts?.method === "POST")
+      return makeResponse(overrides.createdCard ?? null);
+    return makeResponse(overrides.default ?? null);
+  });
+}
+
 afterEach(() => {
   vi.unstubAllGlobals();
 });
 
 describe("KanbanBoard", () => {
   it("renders five columns", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => makeResponse(mockBoard)));
-    render(<KanbanBoard onLogout={vi.fn()} onSessionExpired={vi.fn()} />);
+    vi.stubGlobal("fetch", makeFetch());
+    render(
+      <KanbanBoard onLogout={vi.fn()} onSessionExpired={vi.fn()} username="testuser" />
+    );
     expect(await screen.findAllByTestId(/column-/i)).toHaveLength(5);
   });
 
+  it("shows board name in header", async () => {
+    vi.stubGlobal("fetch", makeFetch());
+    render(
+      <KanbanBoard onLogout={vi.fn()} onSessionExpired={vi.fn()} username="testuser" />
+    );
+    // Board name appears in both sidebar and header — just assert at least one exists
+    await screen.findAllByTestId(/column-/i);
+    expect(screen.getAllByText("My Board").length).toBeGreaterThanOrEqual(1);
+  });
+
+  it("shows username avatar initial in sidebar", async () => {
+    vi.stubGlobal("fetch", makeFetch());
+    render(
+      <KanbanBoard onLogout={vi.fn()} onSessionExpired={vi.fn()} username="testuser" />
+    );
+    await screen.findAllByTestId(/column-/i);
+    expect(screen.getByText("T")).toBeInTheDocument();
+  });
+
   it("renames a column", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockImplementation(() => makeResponse(mockBoard)));
-    render(<KanbanBoard onLogout={vi.fn()} onSessionExpired={vi.fn()} />);
+    vi.stubGlobal("fetch", makeFetch());
+    render(
+      <KanbanBoard onLogout={vi.fn()} onSessionExpired={vi.fn()} username="testuser" />
+    );
     const columns = await screen.findAllByTestId(/column-/i);
     const input = within(columns[0]).getByLabelText("Column title");
     await userEvent.clear(input);
@@ -42,16 +78,11 @@ describe("KanbanBoard", () => {
 
   it("adds and removes a card", async () => {
     const createdCard = { id: 100, title: "New card", details: "Notes", position: 0 };
-    vi.stubGlobal(
-      "fetch",
-      vi.fn().mockImplementation((url: string, opts?: RequestInit) => {
-        if (url === "/api/board") return makeResponse(mockBoard);
-        if (url === "/api/board/cards" && opts?.method === "POST")
-          return makeResponse(createdCard);
-        return makeResponse(null);
-      })
+    vi.stubGlobal("fetch", makeFetch({ createdCard }));
+
+    render(
+      <KanbanBoard onLogout={vi.fn()} onSessionExpired={vi.fn()} username="testuser" />
     );
-    render(<KanbanBoard onLogout={vi.fn()} onSessionExpired={vi.fn()} />);
     const columns = await screen.findAllByTestId(/column-/i);
     const column = columns[0];
 
@@ -69,5 +100,25 @@ describe("KanbanBoard", () => {
     await waitFor(() => {
       expect(within(column).queryByText("New card")).not.toBeInTheDocument();
     });
+  });
+
+  it("shows sidebar with board list", async () => {
+    vi.stubGlobal("fetch", makeFetch());
+    render(
+      <KanbanBoard onLogout={vi.fn()} onSessionExpired={vi.fn()} username="testuser" />
+    );
+    await screen.findAllByTestId(/column-/i);
+    expect(screen.getAllByText("My Board").length).toBeGreaterThan(0);
+  });
+
+  it("calls logout when sign out is clicked", async () => {
+    const onLogout = vi.fn();
+    vi.stubGlobal("fetch", makeFetch());
+    render(
+      <KanbanBoard onLogout={onLogout} onSessionExpired={vi.fn()} username="testuser" />
+    );
+    await screen.findAllByTestId(/column-/i);
+    await userEvent.click(screen.getByText("Sign out"));
+    expect(onLogout).toHaveBeenCalled();
   });
 });

@@ -19,28 +19,34 @@ def get_connection(path: str | None = None) -> sqlite3.Connection:
 def init_schema(conn: sqlite3.Connection) -> None:
     conn.executescript("""
         CREATE TABLE IF NOT EXISTS users (
-            id       INTEGER PRIMARY KEY AUTOINCREMENT,
-            username TEXT UNIQUE NOT NULL
+            id            INTEGER PRIMARY KEY AUTOINCREMENT,
+            username      TEXT UNIQUE NOT NULL,
+            password_hash TEXT
         );
         CREATE TABLE IF NOT EXISTS boards (
             id      INTEGER PRIMARY KEY AUTOINCREMENT,
-            user_id INTEGER NOT NULL REFERENCES users(id),
+            user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
             name    TEXT NOT NULL DEFAULT 'My Board'
         );
         CREATE TABLE IF NOT EXISTS columns (
             id       INTEGER PRIMARY KEY AUTOINCREMENT,
-            board_id INTEGER NOT NULL REFERENCES boards(id),
+            board_id INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
             title    TEXT NOT NULL,
             position INTEGER NOT NULL
         );
         CREATE TABLE IF NOT EXISTS cards (
             id        INTEGER PRIMARY KEY AUTOINCREMENT,
-            column_id INTEGER NOT NULL REFERENCES columns(id),
+            column_id INTEGER NOT NULL REFERENCES columns(id) ON DELETE CASCADE,
             title     TEXT NOT NULL,
             details   TEXT NOT NULL DEFAULT '',
             position  INTEGER NOT NULL
         );
     """)
+    # Migrate existing users table if password_hash column missing
+    cols = [row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()]
+    if "password_hash" not in cols:
+        conn.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
+    conn.commit()
 
 
 def init_db() -> None:
@@ -59,6 +65,17 @@ def db_conn():
         conn.close()
 
 
+def create_default_board(user_id: int, conn: sqlite3.Connection, name: str = "My Board") -> int:
+    cur = conn.execute("INSERT INTO boards (user_id, name) VALUES (?, ?)", (user_id, name))
+    board_id = cur.lastrowid
+    for i, title in enumerate(DEFAULT_COLUMNS):
+        conn.execute(
+            "INSERT INTO columns (board_id, title, position) VALUES (?, ?, ?)",
+            (board_id, title, i),
+        )
+    return board_id
+
+
 def seed_user(username: str, conn: sqlite3.Connection) -> None:
     conn.execute("INSERT OR IGNORE INTO users (username) VALUES (?)", (username,))
     user = conn.execute("SELECT id FROM users WHERE username = ?", (username,)).fetchone()
@@ -66,11 +83,5 @@ def seed_user(username: str, conn: sqlite3.Connection) -> None:
     if board:
         conn.commit()
         return
-    cur = conn.execute("INSERT INTO boards (user_id) VALUES (?)", (user["id"],))
-    board_id = cur.lastrowid
-    for i, title in enumerate(DEFAULT_COLUMNS):
-        conn.execute(
-            "INSERT INTO columns (board_id, title, position) VALUES (?, ?, ?)",
-            (board_id, title, i),
-        )
+    create_default_board(user["id"], conn)
     conn.commit()

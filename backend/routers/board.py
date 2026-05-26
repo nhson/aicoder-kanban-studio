@@ -92,11 +92,17 @@ BoardOp = Annotated[
 
 # --- Helpers ---
 
-def get_user_board_id(username: str, conn: sqlite3.Connection) -> int:
-    row = conn.execute(
-        "SELECT b.id FROM boards b JOIN users u ON u.id = b.user_id WHERE u.username = ?",
-        (username,),
-    ).fetchone()
+def get_user_board_id(username: str, conn: sqlite3.Connection, board_id: int | None = None) -> int:
+    if board_id is not None:
+        row = conn.execute(
+            "SELECT b.id FROM boards b JOIN users u ON u.id = b.user_id WHERE b.id = ? AND u.username = ?",
+            (board_id, username),
+        ).fetchone()
+    else:
+        row = conn.execute(
+            "SELECT b.id FROM boards b JOIN users u ON u.id = b.user_id WHERE u.username = ? ORDER BY b.id LIMIT 1",
+            (username,),
+        ).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="Board not found")
     return row["id"]
@@ -105,6 +111,18 @@ def get_user_board_id(username: str, conn: sqlite3.Connection) -> int:
 def verify_column_ownership(column_id: int, board_id: int, conn: sqlite3.Connection) -> None:
     row = conn.execute(
         "SELECT id FROM columns WHERE id = ? AND board_id = ?", (column_id, board_id)
+    ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Column not found")
+
+
+def verify_column_belongs_to_user(column_id: int, username: str, conn: sqlite3.Connection) -> None:
+    row = conn.execute(
+        """SELECT col.id FROM columns col
+           JOIN boards b ON b.id = col.board_id
+           JOIN users u ON u.id = b.user_id
+           WHERE col.id = ? AND u.username = ?""",
+        (column_id, username),
     ).fetchone()
     if not row:
         raise HTTPException(status_code=404, detail="Column not found")
@@ -121,8 +139,21 @@ def verify_card_ownership(card_id: int, board_id: int, conn: sqlite3.Connection)
         raise HTTPException(status_code=404, detail="Card not found")
 
 
-def fetch_board(username: str, conn: sqlite3.Connection) -> BoardResponse:
-    board_id = get_user_board_id(username, conn)
+def verify_card_belongs_to_user(card_id: int, username: str, conn: sqlite3.Connection) -> None:
+    row = conn.execute(
+        """SELECT c.id FROM cards c
+           JOIN columns col ON col.id = c.column_id
+           JOIN boards b ON b.id = col.board_id
+           JOIN users u ON u.id = b.user_id
+           WHERE c.id = ? AND u.username = ?""",
+        (card_id, username),
+    ).fetchone()
+    if not row:
+        raise HTTPException(status_code=404, detail="Card not found")
+
+
+def fetch_board(username: str, conn: sqlite3.Connection, board_id: int | None = None) -> BoardResponse:
+    board_id = get_user_board_id(username, conn, board_id)
     cols = conn.execute(
         "SELECT id, title, position FROM columns WHERE board_id = ? ORDER BY position",
         (board_id,),
@@ -224,8 +255,9 @@ def apply_operation(op: BoardOp, board_id: int, conn: sqlite3.Connection) -> Non
 def get_board(
     username: Annotated[str, Depends(get_current_user)],
     conn: sqlite3.Connection = Depends(db_conn),
+    board_id: int | None = None,
 ):
-    return fetch_board(username, conn)
+    return fetch_board(username, conn, board_id)
 
 
 @router.put("/columns/{column_id}")
@@ -235,8 +267,7 @@ def rename_column(
     username: Annotated[str, Depends(get_current_user)],
     conn: sqlite3.Connection = Depends(db_conn),
 ):
-    board_id = get_user_board_id(username, conn)
-    verify_column_ownership(column_id, board_id, conn)
+    verify_column_belongs_to_user(column_id, username, conn)
     conn.execute("UPDATE columns SET title = ? WHERE id = ?", (body.title, column_id))
     conn.commit()
     return {"ok": True}
@@ -248,8 +279,7 @@ def create_card(
     username: Annotated[str, Depends(get_current_user)],
     conn: sqlite3.Connection = Depends(db_conn),
 ):
-    board_id = get_user_board_id(username, conn)
-    verify_column_ownership(body.column_id, board_id, conn)
+    verify_column_belongs_to_user(body.column_id, username, conn)
     max_pos = conn.execute(
         "SELECT COALESCE(MAX(position), -1) FROM cards WHERE column_id = ?",
         (body.column_id,),
@@ -275,8 +305,7 @@ def update_card(
     username: Annotated[str, Depends(get_current_user)],
     conn: sqlite3.Connection = Depends(db_conn),
 ):
-    board_id = get_user_board_id(username, conn)
-    verify_card_ownership(card_id, board_id, conn)
+    verify_card_belongs_to_user(card_id, username, conn)
     conn.execute(
         "UPDATE cards SET title = ?, details = ? WHERE id = ?",
         (body.title, body.details, card_id),
@@ -291,8 +320,7 @@ def delete_card(
     username: Annotated[str, Depends(get_current_user)],
     conn: sqlite3.Connection = Depends(db_conn),
 ):
-    board_id = get_user_board_id(username, conn)
-    verify_card_ownership(card_id, board_id, conn)
+    verify_card_belongs_to_user(card_id, username, conn)
     card = conn.execute(
         "SELECT column_id, position FROM cards WHERE id = ?", (card_id,)
     ).fetchone()
@@ -312,9 +340,8 @@ def move_card(
     username: Annotated[str, Depends(get_current_user)],
     conn: sqlite3.Connection = Depends(db_conn),
 ):
-    board_id = get_user_board_id(username, conn)
-    verify_card_ownership(card_id, board_id, conn)
-    verify_column_ownership(body.column_id, board_id, conn)
+    verify_card_belongs_to_user(card_id, username, conn)
+    verify_column_belongs_to_user(body.column_id, username, conn)
     _do_move_card(card_id, body.column_id, body.position, conn)
     conn.commit()
     return {"ok": True}

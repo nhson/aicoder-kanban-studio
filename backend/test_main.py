@@ -344,3 +344,155 @@ def test_chat_moves_card(authed_client):
         if c["title"] == "Done"
     )
     assert any(c["id"] == card["id"] for c in done_cards)
+
+
+# --- Auth: Registration ---
+
+def test_register_creates_user(client):
+    res = client.post("/api/auth/register", json={"username": "newuser", "password": "secure123"})
+    assert res.status_code == 201
+    assert res.json() == {"ok": True}
+    assert "session" in client.cookies
+
+
+def test_register_auto_logs_in(client):
+    client.post("/api/auth/register", json={"username": "newuser", "password": "secure123"})
+    me = client.get("/api/auth/me")
+    assert me.status_code == 200
+    assert me.json()["username"] == "newuser"
+
+
+def test_register_duplicate_username(client):
+    client.post("/api/auth/register", json={"username": "alice", "password": "pass123"})
+    res = client.post("/api/auth/register", json={"username": "alice", "password": "pass456"})
+    assert res.status_code == 409
+
+
+def test_register_short_username(client):
+    res = client.post("/api/auth/register", json={"username": "a", "password": "pass123"})
+    assert res.status_code == 422
+
+
+def test_register_short_password(client):
+    res = client.post("/api/auth/register", json={"username": "newuser", "password": "abc"})
+    assert res.status_code == 422
+
+
+def test_registered_user_can_login(client):
+    client.post("/api/auth/register", json={"username": "bob", "password": "mypassword"})
+    client.post("/api/auth/logout")
+    res = client.post("/api/auth/login", json={"username": "bob", "password": "mypassword"})
+    assert res.status_code == 200
+
+
+def test_registered_user_wrong_password(client):
+    client.post("/api/auth/register", json={"username": "charlie", "password": "mypassword"})
+    client.post("/api/auth/logout")
+    res = client.post("/api/auth/login", json={"username": "charlie", "password": "wrong"})
+    assert res.status_code == 401
+
+
+def test_registered_user_gets_default_board(client):
+    client.post("/api/auth/register", json={"username": "dave", "password": "dave1234"})
+    data = client.get("/api/board").json()
+    assert len(data["columns"]) == 5
+
+
+# --- Boards: Multi-board ---
+
+def test_list_boards_returns_default(client):
+    client.post("/api/auth/register", json={"username": "eve", "password": "eve12345"})
+    res = client.get("/api/boards")
+    assert res.status_code == 200
+    boards = res.json()
+    assert len(boards) == 1
+    assert boards[0]["name"] == "My Board"
+
+
+def test_create_board(client):
+    client.post("/api/auth/register", json={"username": "frank", "password": "frank123"})
+    res = client.post("/api/boards", json={"name": "Sprint 1"})
+    assert res.status_code == 201
+    assert res.json()["name"] == "Sprint 1"
+
+
+def test_list_boards_after_create(client):
+    client.post("/api/auth/register", json={"username": "grace", "password": "grace123"})
+    client.post("/api/boards", json={"name": "Board Two"})
+    boards = client.get("/api/boards").json()
+    assert len(boards) == 2
+    names = [b["name"] for b in boards]
+    assert "My Board" in names
+    assert "Board Two" in names
+
+
+def test_create_board_empty_name(client):
+    client.post("/api/auth/register", json={"username": "hank", "password": "hank1234"})
+    res = client.post("/api/boards", json={"name": "   "})
+    assert res.status_code == 422
+
+
+def test_rename_board(client):
+    client.post("/api/auth/register", json={"username": "iris", "password": "iris12345"})
+    board_id = client.get("/api/boards").json()[0]["id"]
+    res = client.put(f"/api/boards/{board_id}", json={"name": "Renamed"})
+    assert res.status_code == 200
+    boards = client.get("/api/boards").json()
+    assert boards[0]["name"] == "Renamed"
+
+
+def test_delete_board(client):
+    client.post("/api/auth/register", json={"username": "jack", "password": "jack1234"})
+    client.post("/api/boards", json={"name": "Extra"})
+    boards = client.get("/api/boards").json()
+    extra = next(b for b in boards if b["name"] == "Extra")
+    res = client.delete(f"/api/boards/{extra['id']}")
+    assert res.status_code == 200
+    remaining = client.get("/api/boards").json()
+    assert len(remaining) == 1
+
+
+def test_cannot_delete_only_board(client):
+    client.post("/api/auth/register", json={"username": "kate", "password": "kate1234"})
+    board_id = client.get("/api/boards").json()[0]["id"]
+    res = client.delete(f"/api/boards/{board_id}")
+    assert res.status_code == 400
+
+
+def test_get_board_by_id(client):
+    client.post("/api/auth/register", json={"username": "leo", "password": "leo12345"})
+    client.post("/api/boards", json={"name": "Second Board"})
+    boards = client.get("/api/boards").json()
+    second = next(b for b in boards if b["name"] == "Second Board")
+    res = client.get(f"/api/board?board_id={second['id']}")
+    assert res.status_code == 200
+    assert len(res.json()["columns"]) == 5
+
+
+def test_cards_in_second_board_isolated(client):
+    client.post("/api/auth/register", json={"username": "mia", "password": "mia12345"})
+    boards_before = client.get("/api/boards").json()
+    board1_id = boards_before[0]["id"]
+    client.post("/api/boards", json={"name": "Board 2"})
+    boards_after = client.get("/api/boards").json()
+    board2 = next(b for b in boards_after if b["name"] == "Board 2")
+    col1 = client.get(f"/api/board?board_id={board1_id}").json()["columns"][0]["id"]
+    col2 = client.get(f"/api/board?board_id={board2['id']}").json()["columns"][0]["id"]
+    client.post("/api/board/cards", json={"column_id": col1, "title": "Board1 Card", "details": ""})
+    board2_data = client.get(f"/api/board?board_id={board2['id']}").json()
+    all_titles = [c["title"] for col in board2_data["columns"] for c in col["cards"]]
+    assert "Board1 Card" not in all_titles
+
+
+def test_boards_unauthenticated(client):
+    assert client.get("/api/boards").status_code == 401
+    assert client.post("/api/boards", json={"name": "X"}).status_code == 401
+
+
+def test_board_card_count(client):
+    client.post("/api/auth/register", json={"username": "nina", "password": "nina1234"})
+    col_id = client.get("/api/board").json()["columns"][0]["id"]
+    client.post("/api/board/cards", json={"column_id": col_id, "title": "T1", "details": ""})
+    client.post("/api/board/cards", json={"column_id": col_id, "title": "T2", "details": ""})
+    boards = client.get("/api/boards").json()
+    assert boards[0]["card_count"] == 2
