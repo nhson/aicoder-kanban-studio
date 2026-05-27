@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import clsx from "clsx";
 import type { ApiBoardSummary } from "@/lib/api";
+import { useTheme } from "@/lib/useTheme";
 
 interface Props {
   boards: ApiBoardSummary[];
@@ -36,6 +37,7 @@ export const BoardSidebar = ({
   const [deletingId, setDeletingId] = useState<number | null>(null);
   const renameRef = useRef<HTMLInputElement>(null);
   const createRef = useRef<HTMLInputElement>(null);
+  const [theme, toggleTheme] = useTheme();
 
   useEffect(() => {
     if (creating && createRef.current) createRef.current.focus();
@@ -228,6 +230,23 @@ export const BoardSidebar = ({
               Sign out
             </button>
           </div>
+          <button
+            onClick={toggleTheme}
+            className="rounded-full p-1 text-[var(--gray-text)] hover:text-[var(--navy-dark)] flex-shrink-0"
+            aria-label={theme === "dark" ? "Switch to light mode" : "Switch to dark mode"}
+            title={theme === "dark" ? "Light mode" : "Dark mode"}
+          >
+            {theme === "dark" ? (
+              <svg width="13" height="13" viewBox="0 0 14 14" fill="none">
+                <circle cx="7" cy="7" r="3" stroke="currentColor" strokeWidth="1.3" />
+                <path d="M7 1v1.5M7 11.5V13M1 7h1.5M11.5 7H13M2.8 2.8l1 1M10.2 10.2l1 1M2.8 11.2l1-1M10.2 3.8l1-1" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+              </svg>
+            ) : (
+              <svg width="13" height="13" viewBox="0 0 14 14" fill="none">
+                <path d="M11.5 9.5A6 6 0 014.5 2.5a5.5 5.5 0 107 7z" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            )}
+          </button>
           <button
             onClick={onOpenSettings}
             className="rounded-full p-1 text-[var(--gray-text)] hover:text-[var(--navy-dark)] flex-shrink-0"
