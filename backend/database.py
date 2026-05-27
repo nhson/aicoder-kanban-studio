@@ -78,6 +78,16 @@ def init_schema(conn: sqlite3.Connection) -> None:
             end_date   TEXT,
             status     TEXT NOT NULL DEFAULT 'planned'
         );
+        CREATE TABLE IF NOT EXISTS card_activity (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            board_id   INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+            card_id    INTEGER REFERENCES cards(id) ON DELETE SET NULL,
+            sprint_id  INTEGER REFERENCES sprints(id) ON DELETE SET NULL,
+            actor      TEXT NOT NULL,
+            action     TEXT NOT NULL,
+            details    TEXT NOT NULL DEFAULT '{}',
+            created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
     """)
     # Migrations for existing schemas
     user_cols = [row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()]

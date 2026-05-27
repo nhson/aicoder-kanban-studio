@@ -469,6 +469,25 @@ export interface VelocityPoint {
   total_cards: number;
 }
 
+// --- Activity ---
+
+export interface ActivityEvent {
+  id: number;
+  actor: string;
+  action: string;
+  details: Record<string, string | number | null>;
+  card_id: number | null;
+  sprint_id: number | null;
+  created_at: string;
+}
+
+export async function getActivity(boardId?: number, limit = 30): Promise<ActivityEvent[]> {
+  const params = new URLSearchParams();
+  if (boardId) params.set("board_id", String(boardId));
+  params.set("limit", String(limit));
+  return (await apiFetch(`/api/activity?${params}`)).json();
+}
+
 export async function getSprintVelocity(boardId?: number): Promise<VelocityPoint[]> {
   const url = boardId ? `/api/sprints/velocity?board_id=${boardId}` : "/api/sprints/velocity";
   return (await apiFetch(url)).json();

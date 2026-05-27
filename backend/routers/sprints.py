@@ -8,6 +8,7 @@ from pydantic import BaseModel
 from database import db_conn
 from deps import get_current_user
 from routers.board import get_user_board_id, verify_card_belongs_to_user
+from activity_helpers import log_activity
 
 router = APIRouter(prefix="/api/sprints")
 
@@ -154,6 +155,10 @@ def update_sprint(
         "UPDATE sprints SET name = ?, goal = ?, start_date = ?, end_date = ?, status = ? WHERE id = ?",
         (new_name, new_goal, new_start, new_end, new_status, sprint_id),
     )
+    if new_status != row["status"]:
+        sprint_board = conn.execute("SELECT board_id FROM sprints WHERE id = ?", (sprint_id,)).fetchone()
+        log_activity(conn, sprint_board["board_id"], username, "sprint_status",
+                     {"sprint": new_name, "status": new_status}, sprint_id=sprint_id)
     conn.commit()
     stats = _sprint_stats(sprint_id, conn)
     return SprintResponse(

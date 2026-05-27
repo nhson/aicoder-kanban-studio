@@ -32,6 +32,8 @@ function makeFetch(overrides: Record<string, unknown> = {}) {
       return makeResponse(overrides.createdCard ?? null);
     if (url === "/api/sprints" || url.startsWith("/api/sprints?board_id="))
       return makeResponse(overrides.sprints ?? []);
+    if (url.startsWith("/api/activity"))
+      return makeResponse([]);
     return makeResponse(overrides.default ?? null);
   });
 }

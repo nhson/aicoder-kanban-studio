@@ -11,6 +11,7 @@ from routers import labels as labels_router
 from routers import checklist as checklist_router
 from routers import comments as comments_router
 from routers import sprints as sprints_router
+from routers import activity as activity_router
 
 
 @asynccontextmanager
@@ -34,6 +35,7 @@ app.include_router(labels_router.router)
 app.include_router(checklist_router.router)
 app.include_router(comments_router.router)
 app.include_router(sprints_router.router)
+app.include_router(activity_router.router)
 app.include_router(ai.router)
 
 static_dir = Path(__file__).parent / "static"

@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from database import db_conn
 from deps import get_current_user
+from activity_helpers import log_activity
 
 router = APIRouter(prefix="/api/board")
 
@@ -417,9 +418,13 @@ def create_card(
         "INSERT INTO cards (column_id, title, details, position, priority, due_date, story_points, assignee) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
         (body.column_id, body.title, body.details, max_pos + 1, body.priority, body.due_date, body.story_points, body.assignee),
     )
+    new_card_id = cur.lastrowid
+    col_row = conn.execute("SELECT board_id, title FROM columns WHERE id = ?", (body.column_id,)).fetchone()
+    log_activity(conn, col_row["board_id"], username, "card_created",
+                 {"title": body.title, "column": col_row["title"]}, card_id=new_card_id)
     conn.commit()
     return {
-        "id": cur.lastrowid,
+        "id": new_card_id,
         "column_id": body.column_id,
         "title": body.title,
         "details": body.details,
@@ -444,10 +449,18 @@ def update_card(
     if body.priority not in VALID_PRIORITIES:
         raise HTTPException(status_code=422, detail=f"Invalid priority: {body.priority}")
     verify_card_belongs_to_user(card_id, username, conn)
+    old = conn.execute("SELECT title FROM cards WHERE id = ?", (card_id,)).fetchone()
     conn.execute(
         "UPDATE cards SET title = ?, details = ?, priority = ?, due_date = ?, story_points = ?, assignee = ? WHERE id = ?",
         (body.title, body.details, body.priority, body.due_date, body.story_points, body.assignee, card_id),
     )
+    board_row = conn.execute(
+        """SELECT b.id FROM boards b JOIN columns col ON col.board_id = b.id
+           JOIN cards c ON c.column_id = col.id WHERE c.id = ?""", (card_id,)
+    ).fetchone()
+    if board_row:
+        log_activity(conn, board_row["id"], username, "card_updated",
+                     {"title": body.title, "old_title": old["title"]}, card_id=card_id)
     conn.commit()
     return {"ok": True}
 
@@ -460,8 +473,11 @@ def delete_card(
 ):
     verify_card_belongs_to_user(card_id, username, conn)
     card = conn.execute(
-        "SELECT column_id, position FROM cards WHERE id = ?", (card_id,)
+        """SELECT c.column_id, c.position, c.title, col.board_id FROM cards c
+           JOIN columns col ON col.id = c.column_id WHERE c.id = ?""", (card_id,)
     ).fetchone()
+    log_activity(conn, card["board_id"], username, "card_deleted",
+                 {"title": card["title"]}, card_id=card_id)
     conn.execute("DELETE FROM cards WHERE id = ?", (card_id,))
     conn.execute(
         "UPDATE cards SET position = position - 1 WHERE column_id = ? AND position > ?",
@@ -480,6 +496,19 @@ def move_card(
 ):
     verify_card_belongs_to_user(card_id, username, conn)
     verify_column_belongs_to_user(body.column_id, username, conn)
+    card_row = conn.execute(
+        """SELECT c.title, c.column_id, src.title AS src_col, src.board_id,
+                  tgt.title AS tgt_col
+           FROM cards c
+           JOIN columns src ON src.id = c.column_id
+           JOIN columns tgt ON tgt.id = ?
+           WHERE c.id = ?""",
+        (body.column_id, card_id),
+    ).fetchone()
     _do_move_card(card_id, body.column_id, body.position, conn)
+    if card_row and card_row["column_id"] != body.column_id:
+        log_activity(conn, card_row["board_id"], username, "card_moved",
+                     {"title": card_row["title"], "from": card_row["src_col"], "to": card_row["tgt_col"]},
+                     card_id=card_id)
     conn.commit()
     return {"ok": True}

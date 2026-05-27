@@ -1184,3 +1184,67 @@ def test_burndown_with_cards(authed_client):
     data = r.json()
     assert data["total"] == 8
     assert data["use_points"] is True
+
+
+# --- Activity log ---
+
+def test_activity_requires_auth(client):
+    assert client.get("/api/activity").status_code == 401
+
+
+def test_activity_empty_initially(authed_client):
+    r = authed_client.get("/api/activity")
+    assert r.status_code == 200
+    assert r.json() == []
+
+
+def test_activity_logs_card_created(authed_client):
+    board = authed_client.get("/api/board").json()
+    col_id = board["columns"][0]["id"]
+    authed_client.post("/api/board/cards", json={"column_id": col_id, "title": "My Task", "details": ""})
+    r = authed_client.get("/api/activity")
+    assert r.status_code == 200
+    events = r.json()
+    assert len(events) == 1
+    assert events[0]["action"] == "card_created"
+    assert events[0]["details"]["title"] == "My Task"
+    assert events[0]["card_id"] is not None
+
+
+def test_activity_logs_card_updated(authed_client):
+    board = authed_client.get("/api/board").json()
+    col_id = board["columns"][0]["id"]
+    card = authed_client.post("/api/board/cards", json={"column_id": col_id, "title": "Old Title", "details": ""}).json()
+    authed_client.put(f"/api/board/cards/{card['id']}", json={"title": "New Title", "details": ""})
+    r = authed_client.get("/api/activity")
+    actions = [e["action"] for e in r.json()]
+    assert "card_updated" in actions
+
+
+def test_activity_logs_card_deleted(authed_client):
+    board = authed_client.get("/api/board").json()
+    col_id = board["columns"][0]["id"]
+    card = authed_client.post("/api/board/cards", json={"column_id": col_id, "title": "To Delete", "details": ""}).json()
+    authed_client.delete(f"/api/board/cards/{card['id']}")
+    r = authed_client.get("/api/activity")
+    actions = [e["action"] for e in r.json()]
+    assert "card_deleted" in actions
+
+
+def test_activity_logs_sprint_status(authed_client):
+    sprint = authed_client.post("/api/sprints", json={"name": "Sprint X"}).json()
+    authed_client.put(f"/api/sprints/{sprint['id']}", json={"status": "active"})
+    r = authed_client.get("/api/activity")
+    actions = [e["action"] for e in r.json()]
+    assert "sprint_status" in actions
+
+
+def test_activity_logs_card_moved(authed_client):
+    board = authed_client.get("/api/board").json()
+    src_col = board["columns"][0]["id"]
+    tgt_col = board["columns"][1]["id"]
+    card = authed_client.post("/api/board/cards", json={"column_id": src_col, "title": "Moveable", "details": ""}).json()
+    authed_client.put(f"/api/board/cards/{card['id']}/move", json={"column_id": tgt_col, "position": 0})
+    r = authed_client.get("/api/activity")
+    actions = [e["action"] for e in r.json()]
+    assert "card_moved" in actions

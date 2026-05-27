@@ -24,6 +24,7 @@ import { LabelManager } from "@/components/LabelManager";
 import { SprintPanel } from "@/components/SprintPanel";
 import { UserSettings } from "@/components/UserSettings";
 import { CommandPalette } from "@/components/CommandPalette";
+import { ActivityLog } from "@/components/ActivityLog";
 import { moveCard, type BoardData, type Label, type Sprint } from "@/lib/kanban";
 import {
   apiBoardToState,
@@ -119,6 +120,9 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
   const [showLabelManager, setShowLabelManager] = useState(false);
   const [showUserSettings, setShowUserSettings] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
+  const [activityKey, setActivityKey] = useState(0);
+
+  const bumpActivity = () => setActivityKey((k) => k + 1);
   const [filters, setFilters] = useState<FilterState>({
     search: "",
     priority: "all",
@@ -324,6 +328,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
     try {
       const updated = await apiUpdateSprint(id, updates);
       setSprints((ss) => ss.map((s) => (s.id === id ? updated : s)));
+      if (updates.status) bumpActivity();
     } catch (e) {
       handleApiError(e, "Failed to update sprint.");
     }
@@ -416,9 +421,10 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
     const newColumn = newColumns.find((col) => col.cardIds.includes(activeId));
     if (newColumn) {
       const position = newColumn.cardIds.indexOf(activeId);
-      apiMoveCard(activeId, newColumn.id, position).catch((e) =>
-        handleApiError(e, "Failed to save card position.")
-      );
+      const origColumn = board.columns.find((col) => col.cardIds.includes(activeId));
+      apiMoveCard(activeId, newColumn.id, position)
+        .then(() => { if (origColumn?.id !== newColumn.id) bumpActivity(); })
+        .catch((e) => handleApiError(e, "Failed to save card position."));
     }
   };
 
@@ -522,6 +528,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
           b.id === activeBoardId ? { ...b, card_count: b.card_count + 1 } : b
         )
       );
+      bumpActivity();
     } catch (e) {
       handleApiError(e, "Failed to add card.");
     }
@@ -549,6 +556,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
     });
     try {
       await apiUpdateCard(cardId, title, details, priority, dueDate, storyPoints, assignee);
+      bumpActivity();
     } catch (e) {
       if (prev)
         setBoard((b) => b ? { ...b, cards: { ...b.cards, [cardId]: prev } } : null);
@@ -595,6 +603,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
             : b
         )
       );
+      bumpActivity();
     } catch (e) {
       handleApiError(e, "Failed to delete card.");
     }
@@ -731,6 +740,16 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
                 onCreateSprint={handleCreateSprint}
                 onUpdateSprint={handleUpdateSprint}
                 onDeleteSprint={handleDeleteSprint}
+              />
+            </div>
+          )}
+
+          {/* Activity log */}
+          {board && (
+            <div className="mb-4">
+              <ActivityLog
+                boardId={activeBoardId ?? undefined}
+                refreshKey={activityKey}
               />
             </div>
           )}
