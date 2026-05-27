@@ -12,7 +12,8 @@ type KanbanColumnProps = {
   onRename: (columnId: string, title: string) => void;
   onAddCard: (columnId: string, title: string, details: string, priority: Priority, dueDate: string | null, storyPoints: number | null) => void;
   onDeleteCard: (columnId: string, cardId: string) => void;
-  onUpdateCard: (cardId: string, title: string, details: string, priority: Priority, dueDate: string | null, storyPoints: number | null) => void;
+  onUpdateCard: (cardId: string, title: string, details: string, priority: Priority, dueDate: string | null, storyPoints: number | null, assignee: string | null) => void;
+  onSetWipLimit?: (columnId: string, limit: number | null) => void;
   onDeleteColumn?: (columnId: string) => void;
   onAssignLabel?: (cardId: string, labelId: number) => void;
   onUnassignLabel?: (cardId: string, labelId: number) => void;
@@ -29,6 +30,7 @@ export const KanbanColumn = ({
   onDeleteCard,
   onUpdateCard,
   onDeleteColumn,
+  onSetWipLimit,
   onAssignLabel,
   onUnassignLabel,
   boardLabels = [],
@@ -37,14 +39,18 @@ export const KanbanColumn = ({
 }: KanbanColumnProps) => {
   const { setNodeRef } = useDroppable({ id: column.id });
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [editingWip, setEditingWip] = useState(false);
+  const [wipInput, setWipInput] = useState(column.wip_limit != null ? String(column.wip_limit) : "");
 
   const totalPoints = cards.reduce((sum, c) => sum + (c.story_points ?? 0), 0);
+  const wipExceeded = column.wip_limit != null && cards.length > column.wip_limit;
 
   return (
     <section
       ref={setNodeRef}
       className={clsx(
-        "flex min-h-[480px] flex-col rounded-3xl border border-[var(--stroke)] bg-[var(--surface-strong)] p-4 shadow-[var(--shadow)] transition",
+        "flex min-h-[480px] flex-col rounded-3xl border bg-[var(--surface-strong)] p-4 shadow-[var(--shadow)] transition",
+        wipExceeded ? "border-red-300" : "border-[var(--stroke)]",
         isOver && "ring-2 ring-[var(--accent-yellow)]"
       )}
       data-testid={`column-${column.id}`}
@@ -53,10 +59,16 @@ export const KanbanColumn = ({
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
             <div className="h-1.5 w-8 rounded-full bg-[var(--accent-yellow)]" />
-            <span className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--gray-text)]">
-              {cards.length} cards
+            <span className={clsx(
+              "text-[10px] font-semibold uppercase tracking-[0.2em]",
+              wipExceeded ? "text-red-500" : "text-[var(--gray-text)]"
+            )}>
+              {cards.length}{column.wip_limit != null ? `/${column.wip_limit}` : ""} cards
               {totalPoints > 0 && ` · ${totalPoints} SP`}
             </span>
+            {wipExceeded && (
+              <span className="rounded-full bg-red-100 px-1.5 py-0.5 text-[9px] font-bold text-red-600">WIP!</span>
+            )}
           </div>
           <input
             value={column.title}
@@ -64,6 +76,57 @@ export const KanbanColumn = ({
             className="mt-2 w-full bg-transparent font-display text-base font-semibold text-[var(--navy-dark)] outline-none"
             aria-label="Column title"
           />
+          {/* WIP limit control */}
+          {onSetWipLimit && (
+            <div className="mt-1 flex items-center gap-1">
+              {editingWip ? (
+                <>
+                  <input
+                    type="number"
+                    min="1"
+                    max="99"
+                    placeholder="Limit"
+                    value={wipInput}
+                    onChange={(e) => setWipInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") {
+                        const v = wipInput ? parseInt(wipInput, 10) : null;
+                        onSetWipLimit(column.id, isNaN(v as number) ? null : v);
+                        setEditingWip(false);
+                      }
+                      if (e.key === "Escape") setEditingWip(false);
+                    }}
+                    onBlur={() => {
+                      const v = wipInput ? parseInt(wipInput, 10) : null;
+                      onSetWipLimit(column.id, isNaN(v as number) ? null : v);
+                      setEditingWip(false);
+                    }}
+                    autoFocus
+                    className="w-16 rounded-lg border border-[var(--stroke)] px-2 py-0.5 text-[10px] text-[var(--navy-dark)] outline-none focus:border-[var(--primary-blue)]"
+                    aria-label="WIP limit"
+                  />
+                  {wipInput && (
+                    <button
+                      type="button"
+                      onClick={() => { onSetWipLimit(column.id, null); setWipInput(""); setEditingWip(false); }}
+                      className="text-[9px] text-[var(--gray-text)] hover:text-red-500"
+                    >
+                      clear
+                    </button>
+                  )}
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => { setWipInput(column.wip_limit != null ? String(column.wip_limit) : ""); setEditingWip(true); }}
+                  className="text-[9px] text-[var(--gray-text)] hover:text-[var(--primary-blue)]"
+                  title="Set WIP limit"
+                >
+                  {column.wip_limit != null ? `WIP: ${column.wip_limit}` : "+ WIP limit"}
+                </button>
+              )}
+            </div>
+          )}
         </div>
         {canDelete && onDeleteColumn && (
           <button

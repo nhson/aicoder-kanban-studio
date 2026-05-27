@@ -869,3 +869,66 @@ def test_comments_cascade_on_card_delete(authed_client):
     authed_client.delete(f"/api/board/cards/{card['id']}")
     res = authed_client.get(f"/api/board/cards/{card['id']}/comments")
     assert res.status_code == 404
+
+
+# --- Assignee ---
+
+def test_create_card_with_assignee(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    card = authed_client.post("/api/board/cards", json={
+        "column_id": col_id, "title": "Task", "details": "", "assignee": "alice"
+    }).json()
+    assert card["assignee"] == "alice"
+
+
+def test_assignee_persists_in_board(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    authed_client.post("/api/board/cards", json={"column_id": col_id, "title": "T", "details": "", "assignee": "bob"})
+    board_card = authed_client.get("/api/board").json()["columns"][0]["cards"][0]
+    assert board_card["assignee"] == "bob"
+
+
+def test_update_card_assignee(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    card = authed_client.post("/api/board/cards", json={"column_id": col_id, "title": "T", "details": ""}).json()
+    authed_client.put(f"/api/board/cards/{card['id']}", json={
+        "title": "T", "details": "", "priority": "none", "assignee": "carol"
+    })
+    board_card = authed_client.get("/api/board").json()["columns"][0]["cards"][0]
+    assert board_card["assignee"] == "carol"
+
+
+def test_assignee_defaults_to_none(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    card = authed_client.post("/api/board/cards", json={"column_id": col_id, "title": "T", "details": ""}).json()
+    board_card = authed_client.get("/api/board").json()["columns"][0]["cards"][0]
+    assert board_card["assignee"] is None
+    assert card.get("assignee") is None
+
+
+# --- WIP Limits ---
+
+def test_set_wip_limit(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    res = authed_client.put(f"/api/board/columns/{col_id}/wip_limit", json={"wip_limit": 3})
+    assert res.status_code == 200
+    col = authed_client.get("/api/board").json()["columns"][0]
+    assert col["wip_limit"] == 3
+
+
+def test_clear_wip_limit(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    authed_client.put(f"/api/board/columns/{col_id}/wip_limit", json={"wip_limit": 5})
+    authed_client.put(f"/api/board/columns/{col_id}/wip_limit", json={"wip_limit": None})
+    col = authed_client.get("/api/board").json()["columns"][0]
+    assert col["wip_limit"] is None
+
+
+def test_wip_limit_defaults_to_none(authed_client):
+    col = authed_client.get("/api/board").json()["columns"][0]
+    assert col["wip_limit"] is None
+
+
+def test_wip_limit_requires_auth(client):
+    res = client.put("/api/board/columns/1/wip_limit", json={"wip_limit": 3})
+    assert res.status_code == 401

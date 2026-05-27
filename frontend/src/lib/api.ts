@@ -23,6 +23,7 @@ export interface ApiCard {
   priority: Priority;
   due_date: string | null;
   story_points: number | null;
+  assignee: string | null;
   labels: ApiLabel[];
   checklist: ApiChecklistItem[];
 }
@@ -31,6 +32,7 @@ export interface ApiColumn {
   id: number;
   title: string;
   position: number;
+  wip_limit: number | null;
   cards: ApiCard[];
 }
 
@@ -65,6 +67,7 @@ export function apiBoardToState(api: ApiBoard): BoardData {
         priority: c.priority,
         due_date: c.due_date,
         story_points: c.story_points,
+        assignee: c.assignee ?? null,
         labels: c.labels ?? [],
         checklist: c.checklist ?? [],
       };
@@ -73,6 +76,7 @@ export function apiBoardToState(api: ApiBoard): BoardData {
       id: `col-${col.id}`,
       title: col.title,
       cardIds: sorted.map((c) => `card-${c.id}`),
+      wip_limit: col.wip_limit ?? null,
     };
   });
   return { columns, cards };
@@ -146,7 +150,8 @@ export async function createCard(
   details: string,
   priority: Priority = "none",
   dueDate: string | null = null,
-  storyPoints: number | null = null
+  storyPoints: number | null = null,
+  assignee: string | null = null
 ): Promise<ApiCard> {
   return (
     await apiFetch("/api/board/cards", {
@@ -159,6 +164,7 @@ export async function createCard(
         priority,
         due_date: dueDate,
         story_points: storyPoints,
+        assignee,
       }),
     })
   ).json();
@@ -170,12 +176,21 @@ export async function updateCard(
   details: string,
   priority: Priority = "none",
   dueDate: string | null = null,
-  storyPoints: number | null = null
+  storyPoints: number | null = null,
+  assignee: string | null = null
 ): Promise<void> {
   await apiFetch(`/api/board/cards/${cardNum(cardId)}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title, details, priority, due_date: dueDate, story_points: storyPoints }),
+    body: JSON.stringify({ title, details, priority, due_date: dueDate, story_points: storyPoints, assignee }),
+  });
+}
+
+export async function setWipLimit(columnId: string, wipLimit: number | null): Promise<void> {
+  await apiFetch(`/api/board/columns/${colNum(columnId)}/wip_limit`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ wip_limit: wipLimit }),
   });
 }
 

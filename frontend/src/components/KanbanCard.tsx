@@ -47,7 +47,7 @@ type KanbanCardProps = {
   card: Card;
   boardLabels?: Label[];
   onDelete: (cardId: string) => void;
-  onUpdate: (cardId: string, title: string, details: string, priority: Priority, dueDate: string | null, storyPoints: number | null) => void;
+  onUpdate: (cardId: string, title: string, details: string, priority: Priority, dueDate: string | null, storyPoints: number | null, assignee: string | null) => void;
   onAssignLabel?: (cardId: string, labelId: number) => void;
   onUnassignLabel?: (cardId: string, labelId: number) => void;
 };
@@ -61,6 +61,7 @@ export const KanbanCard = ({ card, boardLabels = [], onDelete, onUpdate, onAssig
   const [editStoryPoints, setEditStoryPoints] = useState<string>(
     card.story_points != null ? String(card.story_points) : ""
   );
+  const [editAssignee, setEditAssignee] = useState(card.assignee ?? "");
   const [checklist, setChecklist] = useState<ChecklistItem[]>(card.checklist ?? []);
   const [newItemText, setNewItemText] = useState("");
   const [comments, setComments] = useState<ApiComment[]>([]);
@@ -79,6 +80,7 @@ export const KanbanCard = ({ card, boardLabels = [], onDelete, onUpdate, onAssig
     setEditPriority(card.priority);
     setEditDueDate(card.due_date ?? "");
     setEditStoryPoints(card.story_points != null ? String(card.story_points) : "");
+    setEditAssignee(card.assignee ?? "");
     setChecklist(card.checklist ?? []);
     setNewItemText("");
     setNewCommentText("");
@@ -153,6 +155,7 @@ export const KanbanCard = ({ card, boardLabels = [], onDelete, onUpdate, onAssig
       editPriority,
       editDueDate || null,
       isNaN(sp as number) ? null : sp,
+      editAssignee.trim() || null,
     );
     setIsEditing(false);
   };
@@ -260,15 +263,28 @@ export const KanbanCard = ({ card, boardLabels = [], onDelete, onUpdate, onAssig
           </div>
         )}
 
-        {card.due_date && (
-          <p className={clsx(
-            "mt-2 text-[10px] font-semibold",
-            overdue ? "text-red-500" : dueSoon ? "text-amber-600" : "text-[var(--gray-text)]"
-          )}>
-            {overdue ? "⚠ Overdue · " : dueSoon ? (daysLeft === 0 ? "⏰ Today · " : `⏰ ${daysLeft}d left · `) : "Due "}
-            {formatDate(card.due_date)}
-          </p>
-        )}
+        {/* Assignee + due date footer */}
+        <div className="mt-2 flex items-center justify-between gap-2">
+          {card.assignee ? (
+            <div className="flex items-center gap-1.5">
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--primary-blue)]/15 text-[9px] font-bold text-[var(--primary-blue)]">
+                {card.assignee[0].toUpperCase()}
+              </span>
+              <span className="text-[10px] font-semibold text-[var(--gray-text)]">{card.assignee}</span>
+            </div>
+          ) : <span />}
+
+          {card.due_date && (
+            <p className={clsx(
+              "text-[10px] font-semibold",
+              overdue ? "text-red-500" : dueSoon ? "text-amber-600" : "text-[var(--gray-text)]"
+            )}>
+              {overdue ? "⚠ " : dueSoon ? "⏰ " : ""}
+              {overdue ? "Overdue · " : dueSoon ? (daysLeft === 0 ? "Today · " : `${daysLeft}d · `) : "Due "}
+              {formatDate(card.due_date)}
+            </p>
+          )}
+        </div>
       </article>
 
       {/* Edit modal */}
@@ -303,6 +319,19 @@ export const KanbanCard = ({ card, boardLabels = [], onDelete, onUpdate, onAssig
                   rows={4}
                   className="resize-none rounded-xl border border-[var(--stroke)] px-3 py-2 text-sm leading-6 text-[var(--gray-text)] outline-none focus:border-[var(--primary-blue)]"
                   aria-label="Card details"
+                />
+              </div>
+
+              {/* Assignee */}
+              <div className="flex flex-col gap-1">
+                <label className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--gray-text)]">Assignee</label>
+                <input
+                  type="text"
+                  placeholder="Username or name..."
+                  value={editAssignee}
+                  onChange={(e) => setEditAssignee(e.target.value)}
+                  className="rounded-xl border border-[var(--stroke)] px-3 py-2 text-sm text-[var(--navy-dark)] outline-none focus:border-[var(--primary-blue)]"
+                  aria-label="Card assignee"
                 />
               </div>
 

@@ -40,6 +40,7 @@ import {
   unassignLabel as apiUnassignLabel,
   createLabel as apiCreateLabel,
   deleteLabel as apiDeleteLabel,
+  setWipLimit as apiSetWipLimit,
   ApiError,
   type ApiBoardSummary,
 } from "@/lib/api";
@@ -368,7 +369,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
               ...prev,
               columns: [
                 ...prev.columns,
-                { id: newColId, title: apiCol.title, cardIds: [] },
+                { id: newColId, title: apiCol.title, cardIds: [], wip_limit: null },
               ],
             }
           : null
@@ -408,14 +409,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
   ) => {
     if (!board) return;
     try {
-      const apiCard = await apiCreateCard(
-        columnId,
-        title,
-        details,
-        priority,
-        dueDate,
-        storyPoints
-      );
+      const apiCard = await apiCreateCard(columnId, title, details, priority, dueDate, storyPoints);
       const id = `card-${apiCard.id}`;
       setBoard((prev) => {
         if (!prev) return null;
@@ -430,14 +424,13 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
               priority: apiCard.priority,
               due_date: apiCard.due_date,
               story_points: apiCard.story_points,
+              assignee: apiCard.assignee ?? null,
               labels: apiCard.labels ?? [],
               checklist: apiCard.checklist ?? [],
             },
           },
           columns: prev.columns.map((col) =>
-            col.id === columnId
-              ? { ...col, cardIds: [...col.cardIds, id] }
-              : col
+            col.id === columnId ? { ...col, cardIds: [...col.cardIds, id] } : col
           ),
         };
       });
@@ -457,7 +450,8 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
     details: string,
     priority: Priority = "none",
     dueDate: string | null = null,
-    storyPoints: number | null = null
+    storyPoints: number | null = null,
+    assignee: string | null = null
   ) => {
     const prev = board?.cards[cardId];
     setBoard((b) => {
@@ -466,25 +460,31 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
         ...b,
         cards: {
           ...b.cards,
-          [cardId]: {
-            ...b.cards[cardId],
-            title,
-            details,
-            priority,
-            due_date: dueDate,
-            story_points: storyPoints,
-          },
+          [cardId]: { ...b.cards[cardId], title, details, priority, due_date: dueDate, story_points: storyPoints, assignee },
         },
       };
     });
     try {
-      await apiUpdateCard(cardId, title, details, priority, dueDate, storyPoints);
+      await apiUpdateCard(cardId, title, details, priority, dueDate, storyPoints, assignee);
     } catch (e) {
       if (prev)
-        setBoard((b) =>
-          b ? { ...b, cards: { ...b.cards, [cardId]: prev } } : null
-        );
+        setBoard((b) => b ? { ...b, cards: { ...b.cards, [cardId]: prev } } : null);
       handleApiError(e, "Failed to update card.");
+    }
+  };
+
+  const handleSetWipLimit = async (columnId: string, wipLimit: number | null) => {
+    setBoard((b) => {
+      if (!b) return null;
+      return {
+        ...b,
+        columns: b.columns.map((c) => c.id === columnId ? { ...c, wip_limit: wipLimit } : c),
+      };
+    });
+    try {
+      await apiSetWipLimit(columnId, wipLimit);
+    } catch (e) {
+      handleApiError(e, "Failed to set WIP limit.");
     }
   };
 
@@ -665,6 +665,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
                     onDeleteCard={handleDeleteCard}
                     onUpdateCard={handleUpdateCard}
                     onDeleteColumn={handleDeleteColumn}
+                    onSetWipLimit={handleSetWipLimit}
                     onAssignLabel={handleAssignLabel}
                     onUnassignLabel={handleUnassignLabel}
                     boardLabels={boardLabels}

@@ -20,6 +20,7 @@ export type Card = {
   priority: Priority;
   due_date: string | null;
   story_points: number | null;
+  assignee: string | null;
   labels: Label[];
   checklist: ChecklistItem[];
 };
@@ -28,6 +29,7 @@ export type Column = {
   id: string;
   title: string;
   cardIds: string[];
+  wip_limit: number | null;
 };
 
 export type BoardData = {

@@ -36,6 +36,7 @@ class CardResponse(BaseModel):
     priority: str = "none"
     due_date: str | None = None
     story_points: int | None = None
+    assignee: str | None = None
     labels: list[LabelRef] = []
     checklist: list[ChecklistItemRef] = []
 
@@ -44,6 +45,7 @@ class ColumnResponse(BaseModel):
     id: int
     title: str
     position: int
+    wip_limit: int | None = None
     cards: list[CardResponse]
 
 
@@ -67,6 +69,7 @@ class CreateCardRequest(BaseModel):
     priority: str = "none"
     due_date: str | None = None
     story_points: int | None = None
+    assignee: str | None = None
 
 
 class UpdateCardRequest(BaseModel):
@@ -75,6 +78,11 @@ class UpdateCardRequest(BaseModel):
     priority: str = "none"
     due_date: str | None = None
     story_points: int | None = None
+    assignee: str | None = None
+
+
+class UpdateWipLimitRequest(BaseModel):
+    wip_limit: int | None = None
 
 
 class MoveCardRequest(BaseModel):
@@ -200,13 +208,13 @@ def fetch_board(username: str, conn: sqlite3.Connection, board_id: int | None = 
     board_labels = [LabelRef(**dict(r)) for r in label_rows]
 
     cols = conn.execute(
-        "SELECT id, title, position FROM columns WHERE board_id = ? ORDER BY position",
+        "SELECT id, title, position, wip_limit FROM columns WHERE board_id = ? ORDER BY position",
         (board_id,),
     ).fetchall()
     columns = []
     for col in cols:
         cards = conn.execute(
-            "SELECT id, title, details, position, priority, due_date, story_points FROM cards WHERE column_id = ? ORDER BY position",
+            "SELECT id, title, details, position, priority, due_date, story_points, assignee FROM cards WHERE column_id = ? ORDER BY position",
             (col["id"],),
         ).fetchall()
         card_list = []
@@ -236,6 +244,7 @@ def fetch_board(username: str, conn: sqlite3.Connection, board_id: int | None = 
                 id=col["id"],
                 title=col["title"],
                 position=col["position"],
+                wip_limit=col["wip_limit"],
                 cards=card_list,
             )
         )
@@ -286,8 +295,8 @@ def apply_operation(op: BoardOp, board_id: int, conn: sqlite3.Connection) -> Non
             (op.column_id,),
         ).fetchone()[0]
         conn.execute(
-            "INSERT INTO cards (column_id, title, details, position, priority, due_date, story_points) VALUES (?, ?, ?, ?, ?, ?, ?)",
-            (op.column_id, op.title, op.details, max_pos + 1, op.priority, op.due_date, op.story_points),
+            "INSERT INTO cards (column_id, title, details, position, priority, due_date, story_points, assignee) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+            (op.column_id, op.title, op.details, max_pos + 1, op.priority, op.due_date, op.story_points, None),
         )
     elif isinstance(op, UpdateCardOp):
         verify_card_ownership(op.card_id, board_id, conn)
@@ -359,6 +368,19 @@ def rename_column(
     return {"ok": True}
 
 
+@router.put("/columns/{column_id}/wip_limit")
+def set_wip_limit(
+    column_id: int,
+    body: UpdateWipLimitRequest,
+    username: Annotated[str, Depends(get_current_user)],
+    conn: sqlite3.Connection = Depends(db_conn),
+):
+    verify_column_belongs_to_user(column_id, username, conn)
+    conn.execute("UPDATE columns SET wip_limit = ? WHERE id = ?", (body.wip_limit, column_id))
+    conn.commit()
+    return {"ok": True}
+
+
 @router.delete("/columns/{column_id}")
 def delete_column(
     column_id: int,
@@ -391,8 +413,8 @@ def create_card(
         (body.column_id,),
     ).fetchone()[0]
     cur = conn.execute(
-        "INSERT INTO cards (column_id, title, details, position, priority, due_date, story_points) VALUES (?, ?, ?, ?, ?, ?, ?)",
-        (body.column_id, body.title, body.details, max_pos + 1, body.priority, body.due_date, body.story_points),
+        "INSERT INTO cards (column_id, title, details, position, priority, due_date, story_points, assignee) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+        (body.column_id, body.title, body.details, max_pos + 1, body.priority, body.due_date, body.story_points, body.assignee),
     )
     conn.commit()
     return {
@@ -404,6 +426,9 @@ def create_card(
         "priority": body.priority,
         "due_date": body.due_date,
         "story_points": body.story_points,
+        "assignee": body.assignee,
+        "labels": [],
+        "checklist": [],
     }
 
 
@@ -418,8 +443,8 @@ def update_card(
         raise HTTPException(status_code=422, detail=f"Invalid priority: {body.priority}")
     verify_card_belongs_to_user(card_id, username, conn)
     conn.execute(
-        "UPDATE cards SET title = ?, details = ?, priority = ?, due_date = ?, story_points = ? WHERE id = ?",
-        (body.title, body.details, body.priority, body.due_date, body.story_points, card_id),
+        "UPDATE cards SET title = ?, details = ?, priority = ?, due_date = ?, story_points = ?, assignee = ? WHERE id = ?",
+        (body.title, body.details, body.priority, body.due_date, body.story_points, body.assignee, card_id),
     )
     conn.commit()
     return {"ok": True}

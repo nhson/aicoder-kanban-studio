@@ -81,6 +81,11 @@ def init_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE cards ADD COLUMN due_date TEXT")
     if "story_points" not in card_cols:
         conn.execute("ALTER TABLE cards ADD COLUMN story_points INTEGER")
+    if "assignee" not in card_cols:
+        conn.execute("ALTER TABLE cards ADD COLUMN assignee TEXT")
+    col_cols = [row[1] for row in conn.execute("PRAGMA table_info(columns)").fetchall()]
+    if "wip_limit" not in col_cols:
+        conn.execute("ALTER TABLE columns ADD COLUMN wip_limit INTEGER")
     conn.commit()
 
 
