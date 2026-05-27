@@ -104,5 +104,45 @@ def logout():
 
 
 @router.get("/me")
-def me(username: Annotated[str, Depends(get_current_user)]):
-    return {"username": username}
+def me(
+    username: Annotated[str, Depends(get_current_user)],
+    conn: sqlite3.Connection = Depends(db_conn),
+):
+    row = conn.execute("SELECT display_name FROM users WHERE username = ?", (username,)).fetchone()
+    display_name = row["display_name"] if row and row["display_name"] else None
+    return {"username": username, "display_name": display_name}
+
+
+class UpdateProfileRequest(BaseModel):
+    display_name: str | None = None
+    current_password: str | None = None
+    new_password: str | None = None
+
+
+@router.patch("/profile")
+def update_profile(
+    body: UpdateProfileRequest,
+    username: Annotated[str, Depends(get_current_user)],
+    conn: sqlite3.Connection = Depends(db_conn),
+):
+    user = conn.execute("SELECT id, password_hash FROM users WHERE username = ?", (username,)).fetchone()
+    if not user:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    if body.new_password is not None:
+        if len(body.new_password) < 6:
+            raise HTTPException(status_code=422, detail="Password must be at least 6 characters")
+        if not body.current_password:
+            raise HTTPException(status_code=422, detail="Current password required")
+        if user["password_hash"] and not verify_password(body.current_password, user["password_hash"]):
+            raise HTTPException(status_code=401, detail="Current password is incorrect")
+        new_hash = hash_password(body.new_password)
+        conn.execute("UPDATE users SET password_hash = ? WHERE id = ?", (new_hash, user["id"]))
+
+    if body.display_name is not None:
+        name = body.display_name.strip()
+        conn.execute("UPDATE users SET display_name = ? WHERE id = ?", (name or None, user["id"]))
+
+    conn.commit()
+    row = conn.execute("SELECT display_name FROM users WHERE id = ?", (user["id"],)).fetchone()
+    return {"username": username, "display_name": row["display_name"]}

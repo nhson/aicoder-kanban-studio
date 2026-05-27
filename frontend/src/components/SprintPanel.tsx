@@ -3,6 +3,7 @@
 import { useState } from "react";
 import clsx from "clsx";
 import type { Sprint } from "@/lib/kanban";
+import { BurndownChart } from "@/components/BurndownChart";
 
 const STATUS_CONFIG = {
   planned: { label: "Planned", cls: "bg-gray-100 text-gray-500" },
@@ -20,6 +21,7 @@ interface Props {
 export const SprintPanel = ({ sprints, onCreateSprint, onUpdateSprint, onDeleteSprint }: Props) => {
   const [collapsed, setCollapsed] = useState(false);
   const [creating, setCreating] = useState(false);
+  const [expandedBurndown, setExpandedBurndown] = useState<number | null>(null);
   const [newName, setNewName] = useState("");
   const [newGoal, setNewGoal] = useState("");
   const [newStart, setNewStart] = useState("");
@@ -191,6 +193,19 @@ export const SprintPanel = ({ sprints, onCreateSprint, onUpdateSprint, onDeleteS
                     />
                   </div>
                 </div>
+              )}
+
+              {/* Burndown toggle */}
+              {(sprint.start_date || sprint.total_cards > 0) && (
+                <button
+                  onClick={() => setExpandedBurndown(expandedBurndown === sprint.id ? null : sprint.id)}
+                  className="mt-2 text-[9px] font-semibold text-[var(--primary-blue)] hover:underline"
+                >
+                  {expandedBurndown === sprint.id ? "Hide chart ▲" : "Burndown ▼"}
+                </button>
+              )}
+              {expandedBurndown === sprint.id && (
+                <BurndownChart sprintId={sprint.id} sprintName={sprint.name} />
               )}
             </div>
           );

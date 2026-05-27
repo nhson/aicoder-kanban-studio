@@ -83,6 +83,8 @@ def init_schema(conn: sqlite3.Connection) -> None:
     user_cols = [row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()]
     if "password_hash" not in user_cols:
         conn.execute("ALTER TABLE users ADD COLUMN password_hash TEXT")
+    if "display_name" not in user_cols:
+        conn.execute("ALTER TABLE users ADD COLUMN display_name TEXT")
     card_cols = [row[1] for row in conn.execute("PRAGMA table_info(cards)").fetchall()]
     if "priority" not in card_cols:
         conn.execute("ALTER TABLE cards ADD COLUMN priority TEXT NOT NULL DEFAULT 'none'")

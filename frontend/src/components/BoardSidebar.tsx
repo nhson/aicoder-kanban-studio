@@ -12,7 +12,9 @@ interface Props {
   onRenameBoard: (id: number, name: string) => Promise<void>;
   onDeleteBoard: (id: number) => Promise<void>;
   username: string;
+  displayName?: string | null;
   onLogout: () => void;
+  onOpenSettings: () => void;
 }
 
 export const BoardSidebar = ({
@@ -23,7 +25,9 @@ export const BoardSidebar = ({
   onRenameBoard,
   onDeleteBoard,
   username,
+  displayName,
   onLogout,
+  onOpenSettings,
 }: Props) => {
   const [newBoardName, setNewBoardName] = useState("");
   const [creating, setCreating] = useState(false);
@@ -201,11 +205,22 @@ export const BoardSidebar = ({
       {/* User info */}
       <div className="border-t border-[var(--stroke)] px-4 py-4">
         <div className="flex items-center gap-3">
-          <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-[var(--secondary-purple)] text-xs font-bold text-white">
-            {username.charAt(0).toUpperCase()}
-          </div>
+          <button
+            onClick={onOpenSettings}
+            className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-full bg-[var(--secondary-purple)] text-xs font-bold text-white hover:opacity-80 transition-opacity"
+            aria-label="Account settings"
+            title="Account settings"
+          >
+            {(displayName || username).charAt(0).toUpperCase()}
+          </button>
           <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-semibold text-[var(--navy-dark)]">{username}</p>
+            <button
+              onClick={onOpenSettings}
+              className="block truncate text-sm font-semibold text-[var(--navy-dark)] hover:underline"
+              aria-label="Open account settings"
+            >
+              {displayName || username}
+            </button>
             <button
               onClick={onLogout}
               className="text-[10px] font-medium text-[var(--gray-text)] transition-colors hover:text-[var(--navy-dark)]"
@@ -213,6 +228,17 @@ export const BoardSidebar = ({
               Sign out
             </button>
           </div>
+          <button
+            onClick={onOpenSettings}
+            className="rounded-full p-1 text-[var(--gray-text)] hover:text-[var(--navy-dark)] flex-shrink-0"
+            aria-label="Settings"
+            title="Account settings"
+          >
+            <svg width="13" height="13" viewBox="0 0 14 14" fill="none">
+              <circle cx="7" cy="7" r="2" stroke="currentColor" strokeWidth="1.3" />
+              <path d="M7 1v1M7 12v1M1 7h1M12 7h1M2.8 2.8l.7.7M10.5 10.5l.7.7M2.8 11.2l.7-.7M10.5 3.5l.7-.7" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+            </svg>
+          </button>
         </div>
       </div>
 

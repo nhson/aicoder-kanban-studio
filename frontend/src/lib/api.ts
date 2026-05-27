@@ -369,6 +369,31 @@ export async function deleteComment(cardId: string, commentId: number): Promise<
   await apiFetch(`/api/board/cards/${cardNum(cardId)}/comments/${commentId}`, { method: "DELETE" });
 }
 
+// --- Profile ---
+
+export interface ApiUserProfile {
+  username: string;
+  display_name: string | null;
+}
+
+export async function getProfile(): Promise<ApiUserProfile> {
+  return (await apiFetch("/api/auth/me")).json();
+}
+
+export async function updateProfile(updates: {
+  display_name?: string;
+  current_password?: string;
+  new_password?: string;
+}): Promise<ApiUserProfile> {
+  return (
+    await apiFetch("/api/auth/profile", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(updates),
+    })
+  ).json();
+}
+
 // --- Sprints ---
 
 export async function listSprints(boardId?: number): Promise<ApiSprint[]> {
@@ -416,4 +441,21 @@ export async function assignCardToSprint(cardId: string, sprintId: number | null
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ sprint_id: sprintId }),
   });
+}
+
+export interface BurndownPoint {
+  date: string;
+  remaining: number;
+}
+
+export interface BurndownData {
+  use_points: boolean;
+  total: number;
+  completed: number;
+  ideal: BurndownPoint[];
+  actual: BurndownPoint[];
+}
+
+export async function getSprintBurndown(sprintId: number): Promise<BurndownData> {
+  return (await apiFetch(`/api/sprints/${sprintId}/burndown`)).json();
 }

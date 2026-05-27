@@ -25,6 +25,7 @@ const makeResponse = (body: unknown = null, ok = true) =>
 function makeFetch(overrides: Record<string, unknown> = {}) {
   return vi.fn().mockImplementation((url: string, opts?: RequestInit) => {
     if (url === "/api/boards") return makeResponse(mockBoards);
+    if (url === "/api/auth/me") return makeResponse({ username: "testuser", display_name: null });
     if (url === "/api/board" || url.startsWith("/api/board?board_id="))
       return makeResponse(mockBoard);
     if (url === "/api/board/cards" && opts?.method === "POST")

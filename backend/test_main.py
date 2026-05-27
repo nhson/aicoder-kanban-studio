@@ -76,7 +76,69 @@ def test_logout(authed_client):
 def test_me_authenticated(authed_client):
     response = authed_client.get("/api/auth/me")
     assert response.status_code == 200
-    assert response.json() == {"username": "user"}
+    data = response.json()
+    assert data["username"] == "user"
+    assert "display_name" in data
+
+
+# --- Profile ---
+
+def test_update_display_name(authed_client):
+    r = authed_client.patch("/api/auth/profile", json={"display_name": "Alice"})
+    assert r.status_code == 200
+    assert r.json()["display_name"] == "Alice"
+
+
+def test_display_name_persists_in_me(authed_client):
+    authed_client.patch("/api/auth/profile", json={"display_name": "Bob"})
+    r = authed_client.get("/api/auth/me")
+    assert r.json()["display_name"] == "Bob"
+
+
+def test_clear_display_name(authed_client):
+    authed_client.patch("/api/auth/profile", json={"display_name": "Alice"})
+    r = authed_client.patch("/api/auth/profile", json={"display_name": ""})
+    assert r.status_code == 200
+
+
+def test_change_password_success(client):
+    client.post("/api/auth/register", json={"username": "pwuser", "password": "pass123"})
+    r = client.patch(
+        "/api/auth/profile",
+        json={"current_password": "pass123", "new_password": "newpass123"},
+    )
+    assert r.status_code == 200
+    login = client.post("/api/auth/login", json={"username": "pwuser", "password": "newpass123"})
+    assert login.status_code == 200
+
+
+def test_change_password_wrong_current(client):
+    client.post("/api/auth/register", json={"username": "pwuser2", "password": "pass123"})
+    r = client.patch(
+        "/api/auth/profile",
+        json={"current_password": "wrongpass", "new_password": "newpass123"},
+    )
+    assert r.status_code == 401
+
+
+def test_change_password_too_short(client):
+    client.post("/api/auth/register", json={"username": "pwuser3", "password": "pass123"})
+    r = client.patch(
+        "/api/auth/profile",
+        json={"current_password": "pass123", "new_password": "hi"},
+    )
+    assert r.status_code == 422
+
+
+def test_change_password_missing_current(client):
+    client.post("/api/auth/register", json={"username": "pwuser4", "password": "pass123"})
+    r = client.patch("/api/auth/profile", json={"new_password": "newpass123"})
+    assert r.status_code == 422
+
+
+def test_profile_requires_auth(client):
+    r = client.patch("/api/auth/profile", json={"display_name": "Alice"})
+    assert r.status_code == 401
 
 
 def test_me_unauthenticated(client):
@@ -1040,3 +1102,49 @@ def test_sprints_isolated_per_board(authed_client):
 def test_sprints_require_auth(client):
     res = client.get("/api/sprints")
     assert res.status_code == 401
+
+
+# --- Burndown ---
+
+def test_burndown_no_dates(authed_client):
+    sprint = authed_client.post("/api/sprints", json={"name": "S"}).json()
+    r = authed_client.get(f"/api/sprints/{sprint['id']}/burndown")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["ideal"] == []
+    assert data["actual"] == []
+
+
+def test_burndown_with_dates_returns_ideal_line(authed_client):
+    sprint = authed_client.post("/api/sprints", json={
+        "name": "S", "start_date": "2026-06-01", "end_date": "2026-06-10"
+    }).json()
+    r = authed_client.get(f"/api/sprints/{sprint['id']}/burndown")
+    assert r.status_code == 200
+    data = r.json()
+    # (end - start).days = 9, so range(10) = 10 points inclusive
+    assert len(data["ideal"]) == 10
+    assert data["ideal"][0]["remaining"] == data["total"]
+    assert data["ideal"][-1]["remaining"] == 0
+
+
+def test_burndown_requires_auth(client):
+    r = client.get("/api/sprints/1/burndown")
+    assert r.status_code == 401
+
+
+def test_burndown_with_cards(authed_client):
+    sprint = authed_client.post("/api/sprints", json={
+        "name": "S", "start_date": "2026-05-01", "end_date": "2026-05-30"
+    }).json()
+    board = authed_client.get("/api/board").json()
+    col_id = board["columns"][0]["id"]
+    card = authed_client.post("/api/board/cards", json={
+        "column_id": col_id, "title": "T", "details": "", "story_points": 8
+    }).json()
+    authed_client.post(f"/api/sprints/cards/{card['id']}/assign", json={"sprint_id": sprint["id"]})
+    r = authed_client.get(f"/api/sprints/{sprint['id']}/burndown")
+    assert r.status_code == 200
+    data = r.json()
+    assert data["total"] == 8
+    assert data["use_points"] is True

@@ -1,4 +1,5 @@
 import sqlite3
+from datetime import date, timedelta
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -172,6 +173,49 @@ def delete_sprint(
     conn.execute("DELETE FROM sprints WHERE id = ?", (sprint_id,))
     conn.commit()
     return {"ok": True}
+
+
+@router.get("/{sprint_id}/burndown")
+def burndown(
+    sprint_id: int,
+    username: Annotated[str, Depends(get_current_user)],
+    conn: sqlite3.Connection = Depends(db_conn),
+):
+    verify_sprint_ownership(sprint_id, username, conn)
+    sprint = conn.execute(
+        "SELECT start_date, end_date, board_id FROM sprints WHERE id = ?", (sprint_id,)
+    ).fetchone()
+
+    stats = _sprint_stats(sprint_id, conn)
+    total = stats["total_points"] or stats["total_cards"]
+    completed = stats["completed_points"] or stats["completed_cards"]
+    use_points = stats["total_points"] > 0
+
+    # Build ideal burndown line
+    start = sprint["start_date"]
+    end = sprint["end_date"]
+    if not start or not end:
+        return {"use_points": use_points, "total": total, "completed": completed, "ideal": [], "actual": []}
+
+    try:
+        d_start = date.fromisoformat(start)
+        d_end = date.fromisoformat(end)
+    except ValueError:
+        return {"use_points": use_points, "total": total, "completed": completed, "ideal": [], "actual": []}
+
+    days = max(1, (d_end - d_start).days)
+    today = date.today()
+    ideal = []
+    actual = []
+    for i in range(days + 1):
+        d = d_start + timedelta(days=i)
+        remaining = round(total * (1 - i / days), 1)
+        ideal.append({"date": d.isoformat(), "remaining": remaining})
+        if d <= today:
+            actual_remaining = round(total - completed * (i / days), 1) if d < today else total - completed
+            actual.append({"date": d.isoformat(), "remaining": max(0, actual_remaining)})
+
+    return {"use_points": use_points, "total": total, "completed": completed, "ideal": ideal, "actual": actual}
 
 
 @router.post("/cards/{card_id}/assign")

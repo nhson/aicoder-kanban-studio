@@ -22,11 +22,15 @@ import { FilterBar, type FilterState } from "@/components/FilterBar";
 import { BoardStats } from "@/components/BoardStats";
 import { LabelManager } from "@/components/LabelManager";
 import { SprintPanel } from "@/components/SprintPanel";
+import { UserSettings } from "@/components/UserSettings";
 import { moveCard, type BoardData, type Label, type Sprint } from "@/lib/kanban";
 import {
   apiBoardToState,
   getBoard,
   listBoards,
+  getProfile,
+  updateProfile,
+  type ApiUserProfile,
   createBoard,
   renameBoard,
   deleteBoard,
@@ -110,7 +114,9 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
   const [board, setBoard] = useState<BoardData | null>(null);
   const [boardLabels, setBoardLabels] = useState<Label[]>([]);
   const [sprints, setSprints] = useState<Sprint[]>([]);
+  const [profile, setProfile] = useState<ApiUserProfile>({ username, display_name: null });
   const [showLabelManager, setShowLabelManager] = useState(false);
+  const [showUserSettings, setShowUserSettings] = useState(false);
   const [filters, setFilters] = useState<FilterState>({
     search: "",
     priority: "all",
@@ -138,9 +144,10 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
   };
 
   useEffect(() => {
-    listBoards()
-      .then((bs) => {
+    Promise.all([listBoards(), getProfile()])
+      .then(([bs, prof]) => {
         setBoards(bs);
+        setProfile(prof);
         if (bs.length > 0) setActiveBoardId(bs[0].id);
       })
       .catch(() => showError("Failed to load boards."))
@@ -605,7 +612,9 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
         onRenameBoard={handleRenameBoard}
         onDeleteBoard={handleDeleteBoard}
         username={username}
+        displayName={profile.display_name}
         onLogout={onLogout}
+        onOpenSettings={() => setShowUserSettings(true)}
       />
 
       <div className="relative flex flex-1 flex-col overflow-hidden">
@@ -790,6 +799,14 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
           onCreateLabel={handleCreateLabel}
           onDeleteLabel={handleDeleteLabel}
           onClose={() => setShowLabelManager(false)}
+        />
+      )}
+
+      {showUserSettings && (
+        <UserSettings
+          profile={profile}
+          onClose={() => setShowUserSettings(false)}
+          onUpdate={(updated) => setProfile(updated)}
         />
       )}
     </div>
