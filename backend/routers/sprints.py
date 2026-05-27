@@ -175,6 +175,32 @@ def delete_sprint(
     return {"ok": True}
 
 
+@router.get("/velocity")
+def velocity(
+    username: Annotated[str, Depends(get_current_user)],
+    conn: sqlite3.Connection = Depends(db_conn),
+    board_id: int | None = None,
+):
+    """Returns completed sprint velocity data for charting."""
+    bid = get_user_board_id(username, conn, board_id)
+    rows = conn.execute(
+        "SELECT id, name FROM sprints WHERE board_id = ? AND status = 'completed' ORDER BY id",
+        (bid,),
+    ).fetchall()
+    result = []
+    for r in rows:
+        stats = _sprint_stats(r["id"], conn)
+        result.append({
+            "id": r["id"],
+            "name": r["name"],
+            "completed_points": stats["completed_points"],
+            "total_points": stats["total_points"],
+            "completed_cards": stats["completed_cards"],
+            "total_cards": stats["total_cards"],
+        })
+    return result
+
+
 @router.get("/{sprint_id}/burndown")
 def burndown(
     sprint_id: int,

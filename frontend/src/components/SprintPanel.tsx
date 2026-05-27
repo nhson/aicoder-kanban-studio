@@ -4,6 +4,7 @@ import { useState } from "react";
 import clsx from "clsx";
 import type { Sprint } from "@/lib/kanban";
 import { BurndownChart } from "@/components/BurndownChart";
+import { VelocityChart } from "@/components/VelocityChart";
 
 const STATUS_CONFIG = {
   planned: { label: "Planned", cls: "bg-gray-100 text-gray-500" },
@@ -13,12 +14,13 @@ const STATUS_CONFIG = {
 
 interface Props {
   sprints: Sprint[];
+  boardId?: number;
   onCreateSprint: (name: string, goal: string, startDate: string | null, endDate: string | null) => Promise<void>;
   onUpdateSprint: (id: number, updates: Partial<Sprint>) => Promise<void>;
   onDeleteSprint: (id: number) => Promise<void>;
 }
 
-export const SprintPanel = ({ sprints, onCreateSprint, onUpdateSprint, onDeleteSprint }: Props) => {
+export const SprintPanel = ({ sprints, boardId, onCreateSprint, onUpdateSprint, onDeleteSprint }: Props) => {
   const [collapsed, setCollapsed] = useState(false);
   const [creating, setCreating] = useState(false);
   const [expandedBurndown, setExpandedBurndown] = useState<number | null>(null);
@@ -123,6 +125,10 @@ export const SprintPanel = ({ sprints, onCreateSprint, onUpdateSprint, onDeleteS
       {/* Sprint list */}
       {sprints.length === 0 && !creating && (
         <p className="text-center text-xs text-[var(--gray-text)] py-2">No sprints yet. Create one to start planning.</p>
+      )}
+
+      {sprints.some((s) => s.status === "completed") && (
+        <VelocityChart boardId={boardId} />
       )}
 
       <div className="flex flex-col gap-3">

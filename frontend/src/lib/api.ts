@@ -459,3 +459,17 @@ export interface BurndownData {
 export async function getSprintBurndown(sprintId: number): Promise<BurndownData> {
   return (await apiFetch(`/api/sprints/${sprintId}/burndown`)).json();
 }
+
+export interface VelocityPoint {
+  id: number;
+  name: string;
+  completed_points: number;
+  total_points: number;
+  completed_cards: number;
+  total_cards: number;
+}
+
+export async function getSprintVelocity(boardId?: number): Promise<VelocityPoint[]> {
+  const url = boardId ? `/api/sprints/velocity?board_id=${boardId}` : "/api/sprints/velocity";
+  return (await apiFetch(url)).json();
+}

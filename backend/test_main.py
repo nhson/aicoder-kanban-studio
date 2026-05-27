@@ -1106,6 +1106,42 @@ def test_sprints_require_auth(client):
 
 # --- Burndown ---
 
+def test_velocity_empty(authed_client):
+    r = authed_client.get("/api/sprints/velocity")
+    assert r.status_code == 200
+    assert r.json() == []
+
+
+def test_velocity_only_completed_sprints(authed_client):
+    authed_client.post("/api/sprints", json={"name": "Active"})
+    s2 = authed_client.post("/api/sprints", json={"name": "Done"}).json()
+    authed_client.put(f"/api/sprints/{s2['id']}", json={"status": "completed"})
+    r = authed_client.get("/api/sprints/velocity")
+    assert r.status_code == 200
+    data = r.json()
+    assert len(data) == 1
+    assert data[0]["name"] == "Done"
+
+
+def test_velocity_includes_stats(authed_client):
+    s = authed_client.post("/api/sprints", json={"name": "S1"}).json()
+    board = authed_client.get("/api/board").json()
+    done_col = board["columns"][-1]["id"]
+    card = authed_client.post("/api/board/cards", json={
+        "column_id": done_col, "title": "T", "details": "", "story_points": 3
+    }).json()
+    authed_client.post(f"/api/sprints/cards/{card['id']}/assign", json={"sprint_id": s["id"]})
+    authed_client.put(f"/api/sprints/{s['id']}", json={"status": "completed"})
+    r = authed_client.get("/api/sprints/velocity")
+    data = r.json()
+    assert data[0]["completed_points"] == 3
+    assert data[0]["completed_cards"] == 1
+
+
+def test_velocity_requires_auth(client):
+    assert client.get("/api/sprints/velocity").status_code == 401
+
+
 def test_burndown_no_dates(authed_client):
     sprint = authed_client.post("/api/sprints", json={"name": "S"}).json()
     r = authed_client.get(f"/api/sprints/{sprint['id']}/burndown")

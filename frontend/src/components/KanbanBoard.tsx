@@ -23,6 +23,7 @@ import { BoardStats } from "@/components/BoardStats";
 import { LabelManager } from "@/components/LabelManager";
 import { SprintPanel } from "@/components/SprintPanel";
 import { UserSettings } from "@/components/UserSettings";
+import { CommandPalette } from "@/components/CommandPalette";
 import { moveCard, type BoardData, type Label, type Sprint } from "@/lib/kanban";
 import {
   apiBoardToState,
@@ -117,6 +118,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
   const [profile, setProfile] = useState<ApiUserProfile>({ username, display_name: null });
   const [showLabelManager, setShowLabelManager] = useState(false);
   const [showUserSettings, setShowUserSettings] = useState(false);
+  const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [filters, setFilters] = useState<FilterState>({
     search: "",
     priority: "all",
@@ -171,6 +173,17 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
     return () => {
       if (renameTimerRef.current) clearTimeout(renameTimerRef.current);
     };
+  }, []);
+
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+        e.preventDefault();
+        setShowCommandPalette((v) => !v);
+      }
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
   }, []);
 
   const handleBoardUpdate = async () => {
@@ -593,6 +606,9 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
   const visibleCards = filteredBoard
     ? filteredBoard.columns.reduce((sum, col) => sum + col.cardIds.length, 0)
     : 0;
+  const overdueCount = board
+    ? Object.values(board.cards).filter((c) => isOverdue(c.due_date)).length
+    : 0;
 
   if (loading) {
     return (
@@ -644,6 +660,29 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
                     {column.title}
                   </span>
                 ))}
+                {overdueCount > 0 && (
+                  <button
+                    onClick={() => setFilters((f) => ({ ...f, showOverdueOnly: true }))}
+                    className="flex items-center gap-1.5 rounded-full border border-red-200 bg-red-50 px-3 py-1.5 text-[10px] font-semibold text-red-600 transition-colors hover:bg-red-100"
+                    title="Show overdue cards"
+                    aria-label={`${overdueCount} overdue cards`}
+                  >
+                    <span className="h-1.5 w-1.5 rounded-full bg-red-500" />
+                    {overdueCount} overdue
+                  </button>
+                )}
+                <button
+                  onClick={() => setShowCommandPalette(true)}
+                  className="flex items-center gap-1.5 rounded-full border border-[var(--stroke)] px-3 py-1.5 text-[10px] font-semibold text-[var(--gray-text)] transition-colors hover:border-[var(--primary-blue)] hover:text-[var(--primary-blue)]"
+                  title="Open command palette (⌘K)"
+                  aria-label="Open command palette"
+                >
+                  <svg width="11" height="11" viewBox="0 0 12 12" fill="none">
+                    <circle cx="5.5" cy="5.5" r="4" stroke="currentColor" strokeWidth="1.3" />
+                    <path d="M9 9l2.5 2.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" />
+                  </svg>
+                  <kbd className="font-mono">⌘K</kbd>
+                </button>
                 {board && (
                   <button
                     onClick={() => {
@@ -688,6 +727,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
             <div className="mb-4">
               <SprintPanel
                 sprints={sprints}
+                boardId={activeBoardId ?? undefined}
                 onCreateSprint={handleCreateSprint}
                 onUpdateSprint={handleUpdateSprint}
                 onDeleteSprint={handleDeleteSprint}
@@ -807,6 +847,33 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
           profile={profile}
           onClose={() => setShowUserSettings(false)}
           onUpdate={(updated) => setProfile(updated)}
+        />
+      )}
+
+      {showCommandPalette && (
+        <CommandPalette
+          board={board}
+          boards={boards}
+          activeBoardId={activeBoardId}
+          onClose={() => setShowCommandPalette(false)}
+          onSelectBoard={(id) => { handleSelectBoard(id); setShowCommandPalette(false); }}
+          onCreateBoard={() => { setShowCommandPalette(false); }}
+          onCreateCard={() => {
+            setShowCommandPalette(false);
+            // Focus the first column's add-card button
+            setTimeout(() => {
+              const btn = document.querySelector<HTMLButtonElement>("[data-testid^='column-'] button[aria-label^='Add a card']");
+              btn?.click();
+            }, 50);
+          }}
+          onCreateSprint={() => {
+            setShowCommandPalette(false);
+            setTimeout(() => {
+              const btn = document.querySelector<HTMLButtonElement>("button[aria-label='Open command palette']");
+              // scroll sprint panel into view
+              document.querySelector<HTMLElement>("[data-sprint-panel]")?.scrollIntoView({ behavior: "smooth" });
+            }, 50);
+          }}
         />
       )}
     </div>
