@@ -8,11 +8,18 @@ export interface FilterState {
   priority: Priority | "all";
   labelId: number | null;
   showOverdueOnly: boolean;
+  sprintId: number | null;
+}
+
+interface SprintOption {
+  id: number;
+  name: string;
 }
 
 interface Props {
   filters: FilterState;
   labels: ApiLabel[];
+  sprints?: SprintOption[];
   totalCards: number;
   visibleCards: number;
   onChange: (f: FilterState) => void;
@@ -31,6 +38,7 @@ const PRIORITY_OPTIONS: { value: Priority | "all"; label: string }[] = [
 export const FilterBar = ({
   filters,
   labels,
+  sprints = [],
   totalCards,
   visibleCards,
   onChange,
@@ -40,10 +48,11 @@ export const FilterBar = ({
     filters.search !== "" ||
     filters.priority !== "all" ||
     filters.labelId !== null ||
-    filters.showOverdueOnly;
+    filters.showOverdueOnly ||
+    filters.sprintId !== null;
 
   const reset = () =>
-    onChange({ search: "", priority: "all", labelId: null, showOverdueOnly: false });
+    onChange({ search: "", priority: "all", labelId: null, showOverdueOnly: false, sprintId: null });
 
   return (
     <div className="flex flex-wrap items-center gap-2 rounded-2xl border border-[var(--stroke)] bg-white/80 px-4 py-3 backdrop-blur">
@@ -87,6 +96,21 @@ export const FilterBar = ({
           <option key={l.id} value={l.id}>{l.name}</option>
         ))}
       </select>
+
+      {/* Sprint filter */}
+      {sprints.length > 0 && (
+        <select
+          value={filters.sprintId ?? ""}
+          onChange={(e) => onChange({ ...filters, sprintId: e.target.value ? Number(e.target.value) : null })}
+          className="rounded-xl border border-[var(--stroke)] bg-[var(--surface)] px-3 py-1.5 text-sm text-[var(--navy-dark)] outline-none focus:border-[var(--primary-blue)]"
+          aria-label="Filter by sprint"
+        >
+          <option value="">All sprints</option>
+          {sprints.map((s) => (
+            <option key={s.id} value={s.id}>{s.name}</option>
+          ))}
+        </select>
+      )}
 
       {/* Overdue toggle */}
       <label className="flex cursor-pointer items-center gap-2 rounded-xl border border-[var(--stroke)] bg-[var(--surface)] px-3 py-1.5 text-sm">

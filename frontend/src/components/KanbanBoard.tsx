@@ -25,6 +25,7 @@ import { SprintPanel } from "@/components/SprintPanel";
 import { UserSettings } from "@/components/UserSettings";
 import { CommandPalette } from "@/components/CommandPalette";
 import { ActivityLog } from "@/components/ActivityLog";
+import { KeyboardShortcutsModal } from "@/components/KeyboardShortcutsModal";
 import { moveCard, type BoardData, type Label, type Sprint } from "@/lib/kanban";
 import {
   apiBoardToState,
@@ -74,7 +75,8 @@ function applyFilters(board: BoardData, filters: FilterState): BoardData {
     filters.search !== "" ||
     filters.priority !== "all" ||
     filters.labelId !== null ||
-    filters.showOverdueOnly;
+    filters.showOverdueOnly ||
+    filters.sprintId !== null;
   if (!hasFilter) return board;
 
   const visibleIds = new Set(
@@ -96,6 +98,7 @@ function applyFilters(board: BoardData, filters: FilterState): BoardData {
         )
           return false;
         if (filters.showOverdueOnly && !isOverdue(card.due_date)) return false;
+        if (filters.sprintId !== null && card.sprint_id !== filters.sprintId) return false;
         return true;
       })
       .map((c) => c.id)
@@ -121,6 +124,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
   const [showUserSettings, setShowUserSettings] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [activityKey, setActivityKey] = useState(0);
+  const [showShortcuts, setShowShortcuts] = useState(false);
 
   const bumpActivity = () => setActivityKey((k) => k + 1);
   const [filters, setFilters] = useState<FilterState>({
@@ -128,6 +132,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
     priority: "all",
     labelId: null,
     showOverdueOnly: false,
+    sprintId: null,
   });
   const [loading, setLoading] = useState(true);
   const [boardLoading, setBoardLoading] = useState(false);
@@ -184,6 +189,8 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
       if ((e.metaKey || e.ctrlKey) && e.key === "k") {
         e.preventDefault();
         setShowCommandPalette((v) => !v);
+      } else if (e.key === "?" && !["INPUT", "TEXTAREA"].includes((e.target as HTMLElement)?.tagName)) {
+        setShowShortcuts((v) => !v);
       }
     };
     window.addEventListener("keydown", handler);
@@ -208,7 +215,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
     setBoard(null);
     setBoardLabels([]);
     setSprints([]);
-    setFilters({ search: "", priority: "all", labelId: null, showOverdueOnly: false });
+    setFilters({ search: "", priority: "all", labelId: null, showOverdueOnly: false, sprintId: null });
   };
 
   const handleCreateBoard = async (name: string) => {
@@ -681,6 +688,14 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
                   </button>
                 )}
                 <button
+                  onClick={() => setShowShortcuts(true)}
+                  className="flex items-center justify-center rounded-full border border-[var(--stroke)] w-7 h-7 text-[11px] font-bold text-[var(--gray-text)] transition-colors hover:border-[var(--primary-blue)] hover:text-[var(--primary-blue)]"
+                  title="Keyboard shortcuts (?)"
+                  aria-label="Keyboard shortcuts"
+                >
+                  ?
+                </button>
+                <button
                   onClick={() => setShowCommandPalette(true)}
                   className="flex items-center gap-1.5 rounded-full border border-[var(--stroke)] px-3 py-1.5 text-[10px] font-semibold text-[var(--gray-text)] transition-colors hover:border-[var(--primary-blue)] hover:text-[var(--primary-blue)]"
                   title="Open command palette (⌘K)"
@@ -760,6 +775,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
               <FilterBar
                 filters={filters}
                 labels={boardLabels}
+                sprints={sprints}
                 totalCards={totalCards}
                 visibleCards={visibleCards}
                 onChange={setFilters}
@@ -867,6 +883,10 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
           onClose={() => setShowUserSettings(false)}
           onUpdate={(updated) => setProfile(updated)}
         />
+      )}
+
+      {showShortcuts && (
+        <KeyboardShortcutsModal onClose={() => setShowShortcuts(false)} />
       )}
 
       {showCommandPalette && (
