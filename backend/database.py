@@ -69,6 +69,15 @@ def init_schema(conn: sqlite3.Connection) -> None:
             text       TEXT NOT NULL,
             created_at TEXT NOT NULL DEFAULT (datetime('now'))
         );
+        CREATE TABLE IF NOT EXISTS sprints (
+            id         INTEGER PRIMARY KEY AUTOINCREMENT,
+            board_id   INTEGER NOT NULL REFERENCES boards(id) ON DELETE CASCADE,
+            name       TEXT NOT NULL,
+            goal       TEXT NOT NULL DEFAULT '',
+            start_date TEXT,
+            end_date   TEXT,
+            status     TEXT NOT NULL DEFAULT 'planned'
+        );
     """)
     # Migrations for existing schemas
     user_cols = [row[1] for row in conn.execute("PRAGMA table_info(users)").fetchall()]
@@ -83,6 +92,8 @@ def init_schema(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE cards ADD COLUMN story_points INTEGER")
     if "assignee" not in card_cols:
         conn.execute("ALTER TABLE cards ADD COLUMN assignee TEXT")
+    if "sprint_id" not in card_cols:
+        conn.execute("ALTER TABLE cards ADD COLUMN sprint_id INTEGER REFERENCES sprints(id) ON DELETE SET NULL")
     col_cols = [row[1] for row in conn.execute("PRAGMA table_info(columns)").fetchall()]
     if "wip_limit" not in col_cols:
         conn.execute("ALTER TABLE columns ADD COLUMN wip_limit INTEGER")

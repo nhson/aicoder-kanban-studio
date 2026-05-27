@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useSortable } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import clsx from "clsx";
-import type { Card, ChecklistItem, Label, Priority } from "@/lib/kanban";
+import type { Card, ChecklistItem, Label, Priority, Sprint } from "@/lib/kanban";
 import {
   addChecklistItem,
   updateChecklistItem,
@@ -46,13 +46,15 @@ function formatCommentDate(iso: string): string {
 type KanbanCardProps = {
   card: Card;
   boardLabels?: Label[];
+  sprints?: Sprint[];
   onDelete: (cardId: string) => void;
   onUpdate: (cardId: string, title: string, details: string, priority: Priority, dueDate: string | null, storyPoints: number | null, assignee: string | null) => void;
   onAssignLabel?: (cardId: string, labelId: number) => void;
   onUnassignLabel?: (cardId: string, labelId: number) => void;
+  onAssignSprint?: (cardId: string, sprintId: number | null) => void;
 };
 
-export const KanbanCard = ({ card, boardLabels = [], onDelete, onUpdate, onAssignLabel, onUnassignLabel }: KanbanCardProps) => {
+export const KanbanCard = ({ card, boardLabels = [], sprints = [], onDelete, onUpdate, onAssignLabel, onUnassignLabel, onAssignSprint }: KanbanCardProps) => {
   const [isEditing, setIsEditing] = useState(false);
   const [editTitle, setEditTitle] = useState(card.title);
   const [editDetails, setEditDetails] = useState(card.details);
@@ -263,6 +265,18 @@ export const KanbanCard = ({ card, boardLabels = [], onDelete, onUpdate, onAssig
           </div>
         )}
 
+        {/* Sprint badge */}
+        {card.sprint_id != null && sprints.length > 0 && (() => {
+          const s = sprints.find((sp) => sp.id === card.sprint_id);
+          return s ? (
+            <div className="mt-1.5">
+              <span className="rounded-full bg-blue-50 px-2 py-0.5 text-[9px] font-bold text-blue-600">
+                ⚡ {s.name}
+              </span>
+            </div>
+          ) : null;
+        })()}
+
         {/* Assignee + due date footer */}
         <div className="mt-2 flex items-center justify-between gap-2">
           {card.assignee ? (
@@ -334,6 +348,27 @@ export const KanbanCard = ({ card, boardLabels = [], onDelete, onUpdate, onAssig
                   aria-label="Card assignee"
                 />
               </div>
+
+              {/* Sprint assignment */}
+              {sprints.length > 0 && (
+                <div className="flex flex-col gap-1">
+                  <label className="text-[10px] font-semibold uppercase tracking-[0.2em] text-[var(--gray-text)]">Sprint</label>
+                  <select
+                    value={card.sprint_id ?? ""}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      onAssignSprint?.(card.id, val ? Number(val) : null);
+                    }}
+                    className="rounded-xl border border-[var(--stroke)] px-3 py-2 text-sm text-[var(--navy-dark)] outline-none focus:border-[var(--primary-blue)]"
+                    aria-label="Sprint"
+                  >
+                    <option value="">— No sprint —</option>
+                    {sprints.map((s) => (
+                      <option key={s.id} value={s.id}>{s.name}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
 
               <div className="grid grid-cols-3 gap-3">
                 <div className="flex flex-col gap-1">

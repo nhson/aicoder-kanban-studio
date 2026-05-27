@@ -932,3 +932,111 @@ def test_wip_limit_defaults_to_none(authed_client):
 def test_wip_limit_requires_auth(client):
     res = client.put("/api/board/columns/1/wip_limit", json={"wip_limit": 3})
     assert res.status_code == 401
+
+
+# --- Sprints ---
+
+def test_list_sprints_empty(authed_client):
+    res = authed_client.get("/api/sprints")
+    assert res.status_code == 200
+    assert res.json() == []
+
+
+def test_create_sprint(authed_client):
+    res = authed_client.post("/api/sprints", json={"name": "Sprint 1", "goal": "Ship MVP"})
+    assert res.status_code == 201
+    data = res.json()
+    assert data["name"] == "Sprint 1"
+    assert data["goal"] == "Ship MVP"
+    assert data["status"] == "planned"
+    assert data["total_cards"] == 0
+
+
+def test_create_sprint_empty_name_rejected(authed_client):
+    res = authed_client.post("/api/sprints", json={"name": "  "})
+    assert res.status_code == 422
+
+
+def test_list_sprints_after_create(authed_client):
+    authed_client.post("/api/sprints", json={"name": "Sprint 1"})
+    authed_client.post("/api/sprints", json={"name": "Sprint 2"})
+    sprints = authed_client.get("/api/sprints").json()
+    assert len(sprints) == 2
+    assert sprints[0]["name"] == "Sprint 1"
+    assert sprints[1]["name"] == "Sprint 2"
+
+
+def test_update_sprint_status(authed_client):
+    sprint = authed_client.post("/api/sprints", json={"name": "Sprint 1"}).json()
+    updated = authed_client.put(f"/api/sprints/{sprint['id']}", json={"status": "active"}).json()
+    assert updated["status"] == "active"
+
+
+def test_update_sprint_invalid_status(authed_client):
+    sprint = authed_client.post("/api/sprints", json={"name": "Sprint 1"}).json()
+    res = authed_client.put(f"/api/sprints/{sprint['id']}", json={"status": "bogus"})
+    assert res.status_code == 422
+
+
+def test_delete_sprint(authed_client):
+    sprint = authed_client.post("/api/sprints", json={"name": "Sprint 1"}).json()
+    res = authed_client.delete(f"/api/sprints/{sprint['id']}")
+    assert res.status_code == 200
+    assert authed_client.get("/api/sprints").json() == []
+
+
+def test_assign_card_to_sprint(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    card = authed_client.post("/api/board/cards", json={"column_id": col_id, "title": "T", "details": ""}).json()
+    sprint = authed_client.post("/api/sprints", json={"name": "Sprint 1"}).json()
+    res = authed_client.post(f"/api/sprints/cards/{card['id']}/assign", json={"sprint_id": sprint["id"]})
+    assert res.status_code == 200
+    board_card = authed_client.get("/api/board").json()["columns"][0]["cards"][0]
+    assert board_card["sprint_id"] == sprint["id"]
+
+
+def test_sprint_stats_reflect_cards(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    card = authed_client.post("/api/board/cards", json={
+        "column_id": col_id, "title": "T", "details": "", "story_points": 5
+    }).json()
+    sprint = authed_client.post("/api/sprints", json={"name": "Sprint 1"}).json()
+    authed_client.post(f"/api/sprints/cards/{card['id']}/assign", json={"sprint_id": sprint["id"]})
+    sprints = authed_client.get("/api/sprints").json()
+    s = next(s for s in sprints if s["id"] == sprint["id"])
+    assert s["total_cards"] == 1
+    assert s["total_points"] == 5
+
+
+def test_unassign_card_from_sprint(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    card = authed_client.post("/api/board/cards", json={"column_id": col_id, "title": "T", "details": ""}).json()
+    sprint = authed_client.post("/api/sprints", json={"name": "Sprint 1"}).json()
+    authed_client.post(f"/api/sprints/cards/{card['id']}/assign", json={"sprint_id": sprint["id"]})
+    authed_client.post(f"/api/sprints/cards/{card['id']}/assign", json={"sprint_id": None})
+    board_card = authed_client.get("/api/board").json()["columns"][0]["cards"][0]
+    assert board_card["sprint_id"] is None
+
+
+def test_delete_sprint_clears_card_sprint_id(authed_client):
+    col_id = authed_client.get("/api/board").json()["columns"][0]["id"]
+    card = authed_client.post("/api/board/cards", json={"column_id": col_id, "title": "T", "details": ""}).json()
+    sprint = authed_client.post("/api/sprints", json={"name": "Sprint 1"}).json()
+    authed_client.post(f"/api/sprints/cards/{card['id']}/assign", json={"sprint_id": sprint["id"]})
+    authed_client.delete(f"/api/sprints/{sprint['id']}")
+    board_card = authed_client.get("/api/board").json()["columns"][0]["cards"][0]
+    assert board_card["sprint_id"] is None
+
+
+def test_sprints_isolated_per_board(authed_client):
+    authed_client.post("/api/sprints", json={"name": "Board1Sprint"})
+    authed_client.post("/api/boards", json={"name": "Board2"})
+    boards = authed_client.get("/api/boards").json()
+    board2 = next(b for b in boards if b["name"] == "Board2")
+    sprints2 = authed_client.get(f"/api/sprints?board_id={board2['id']}").json()
+    assert not any(s["name"] == "Board1Sprint" for s in sprints2)
+
+
+def test_sprints_require_auth(client):
+    res = client.get("/api/sprints")
+    assert res.status_code == 401

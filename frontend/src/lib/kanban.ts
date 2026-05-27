@@ -13,6 +13,19 @@ export type ChecklistItem = {
   position: number;
 };
 
+export type Sprint = {
+  id: number;
+  name: string;
+  goal: string;
+  start_date: string | null;
+  end_date: string | null;
+  status: "planned" | "active" | "completed";
+  total_points: number;
+  completed_points: number;
+  total_cards: number;
+  completed_cards: number;
+};
+
 export type Card = {
   id: string;
   title: string;
@@ -21,6 +34,7 @@ export type Card = {
   due_date: string | null;
   story_points: number | null;
   assignee: string | null;
+  sprint_id: number | null;
   labels: Label[];
   checklist: ChecklistItem[];
 };

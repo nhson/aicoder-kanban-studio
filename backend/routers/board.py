@@ -37,6 +37,7 @@ class CardResponse(BaseModel):
     due_date: str | None = None
     story_points: int | None = None
     assignee: str | None = None
+    sprint_id: int | None = None
     labels: list[LabelRef] = []
     checklist: list[ChecklistItemRef] = []
 
@@ -214,7 +215,7 @@ def fetch_board(username: str, conn: sqlite3.Connection, board_id: int | None = 
     columns = []
     for col in cols:
         cards = conn.execute(
-            "SELECT id, title, details, position, priority, due_date, story_points, assignee FROM cards WHERE column_id = ? ORDER BY position",
+            "SELECT id, title, details, position, priority, due_date, story_points, assignee, sprint_id FROM cards WHERE column_id = ? ORDER BY position",
             (col["id"],),
         ).fetchall()
         card_list = []
@@ -427,6 +428,7 @@ def create_card(
         "due_date": body.due_date,
         "story_points": body.story_points,
         "assignee": body.assignee,
+        "sprint_id": None,
         "labels": [],
         "checklist": [],
     }

@@ -21,7 +21,8 @@ import { BoardSidebar } from "@/components/BoardSidebar";
 import { FilterBar, type FilterState } from "@/components/FilterBar";
 import { BoardStats } from "@/components/BoardStats";
 import { LabelManager } from "@/components/LabelManager";
-import { moveCard, type BoardData, type Label } from "@/lib/kanban";
+import { SprintPanel } from "@/components/SprintPanel";
+import { moveCard, type BoardData, type Label, type Sprint } from "@/lib/kanban";
 import {
   apiBoardToState,
   getBoard,
@@ -41,6 +42,11 @@ import {
   createLabel as apiCreateLabel,
   deleteLabel as apiDeleteLabel,
   setWipLimit as apiSetWipLimit,
+  listSprints as apiListSprints,
+  createSprint as apiCreateSprint,
+  updateSprint as apiUpdateSprint,
+  deleteSprint as apiDeleteSprint,
+  assignCardToSprint as apiAssignCardToSprint,
   ApiError,
   type ApiBoardSummary,
 } from "@/lib/api";
@@ -103,6 +109,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
   const [activeBoardId, setActiveBoardId] = useState<number | null>(null);
   const [board, setBoard] = useState<BoardData | null>(null);
   const [boardLabels, setBoardLabels] = useState<Label[]>([]);
+  const [sprints, setSprints] = useState<Sprint[]>([]);
   const [showLabelManager, setShowLabelManager] = useState(false);
   const [filters, setFilters] = useState<FilterState>({
     search: "",
@@ -143,10 +150,11 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
   useEffect(() => {
     if (activeBoardId === null) return;
     setBoardLoading(true);
-    getBoard(activeBoardId)
-      .then((api) => {
+    Promise.all([getBoard(activeBoardId), apiListSprints(activeBoardId)])
+      .then(([api, sprintList]) => {
         setBoard(apiBoardToState(api));
         setBoardLabels(api.labels ?? []);
+        setSprints(sprintList);
       })
       .catch((e) => handleApiError(e, "Failed to load board."))
       .finally(() => setBoardLoading(false));
@@ -175,6 +183,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
     setActiveBoardId(id);
     setBoard(null);
     setBoardLabels([]);
+    setSprints([]);
     setFilters({ search: "", priority: "all", labelId: null, showOverdueOnly: false });
   };
 
@@ -279,6 +288,59 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
       });
     } catch (e) {
       handleApiError(e, "Failed to delete label.");
+    }
+  };
+
+  const handleCreateSprint = async (name: string, goal: string, startDate: string | null, endDate: string | null) => {
+    try {
+      const sprint = await apiCreateSprint(name, goal, startDate, endDate, activeBoardId ?? undefined);
+      setSprints((ss) => [...ss, sprint]);
+    } catch (e) {
+      handleApiError(e, "Failed to create sprint.");
+    }
+  };
+
+  const handleUpdateSprint = async (id: number, updates: Partial<Sprint>) => {
+    try {
+      const updated = await apiUpdateSprint(id, updates);
+      setSprints((ss) => ss.map((s) => (s.id === id ? updated : s)));
+    } catch (e) {
+      handleApiError(e, "Failed to update sprint.");
+    }
+  };
+
+  const handleDeleteSprint = async (id: number) => {
+    try {
+      await apiDeleteSprint(id);
+      setSprints((ss) => ss.filter((s) => s.id !== id));
+      setBoard((b) => {
+        if (!b) return null;
+        const newCards = Object.fromEntries(
+          Object.entries(b.cards).map(([key, card]) => [
+            key,
+            card.sprint_id === id ? { ...card, sprint_id: null } : card,
+          ])
+        );
+        return { ...b, cards: newCards };
+      });
+    } catch (e) {
+      handleApiError(e, "Failed to delete sprint.");
+    }
+  };
+
+  const handleAssignCardToSprint = async (cardId: string, sprintId: number | null) => {
+    setBoard((b) => {
+      if (!b) return null;
+      return { ...b, cards: { ...b.cards, [cardId]: { ...b.cards[cardId], sprint_id: sprintId } } };
+    });
+    try {
+      await apiAssignCardToSprint(cardId, sprintId);
+      // Refresh sprint stats
+      if (activeBoardId !== null) {
+        apiListSprints(activeBoardId).then(setSprints).catch(() => {});
+      }
+    } catch (e) {
+      handleApiError(e, "Failed to assign card to sprint.");
     }
   };
 
@@ -425,6 +487,7 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
               due_date: apiCard.due_date,
               story_points: apiCard.story_points,
               assignee: apiCard.assignee ?? null,
+              sprint_id: apiCard.sprint_id ?? null,
               labels: apiCard.labels ?? [],
               checklist: apiCard.checklist ?? [],
             },
@@ -611,6 +674,18 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
             {board && <BoardStats board={board} />}
           </header>
 
+          {/* Sprint panel */}
+          {board && (
+            <div className="mb-4">
+              <SprintPanel
+                sprints={sprints}
+                onCreateSprint={handleCreateSprint}
+                onUpdateSprint={handleUpdateSprint}
+                onDeleteSprint={handleDeleteSprint}
+              />
+            </div>
+          )}
+
           {/* Filter bar */}
           {board && (
             <div className="mb-4">
@@ -669,6 +744,8 @@ export const KanbanBoard = ({ onLogout, onSessionExpired, username }: Props) => 
                     onAssignLabel={handleAssignLabel}
                     onUnassignLabel={handleUnassignLabel}
                     boardLabels={boardLabels}
+                    sprints={sprints}
+                    onAssignSprint={handleAssignCardToSprint}
                     isOver={overColumnId === column.id}
                     canDelete={board!.columns.length > 1}
                   />

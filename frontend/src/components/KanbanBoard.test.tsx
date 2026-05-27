@@ -29,6 +29,8 @@ function makeFetch(overrides: Record<string, unknown> = {}) {
       return makeResponse(mockBoard);
     if (url === "/api/board/cards" && opts?.method === "POST")
       return makeResponse(overrides.createdCard ?? null);
+    if (url === "/api/sprints" || url.startsWith("/api/sprints?board_id="))
+      return makeResponse(overrides.sprints ?? []);
     return makeResponse(overrides.default ?? null);
   });
 }
@@ -78,7 +80,7 @@ describe("KanbanBoard", () => {
   });
 
   it("adds and removes a card", async () => {
-    const createdCard = { id: 100, title: "New card", details: "Notes", position: 0, priority: "none", due_date: null, story_points: null, labels: [], checklist: [] };
+    const createdCard = { id: 100, title: "New card", details: "Notes", position: 0, priority: "none", due_date: null, story_points: null, assignee: null, sprint_id: null, labels: [], checklist: [] };
     vi.stubGlobal("fetch", makeFetch({ createdCard }));
 
     render(

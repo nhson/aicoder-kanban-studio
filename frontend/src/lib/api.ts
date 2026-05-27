@@ -24,8 +24,22 @@ export interface ApiCard {
   due_date: string | null;
   story_points: number | null;
   assignee: string | null;
+  sprint_id: number | null;
   labels: ApiLabel[];
   checklist: ApiChecklistItem[];
+}
+
+export interface ApiSprint {
+  id: number;
+  name: string;
+  goal: string;
+  start_date: string | null;
+  end_date: string | null;
+  status: "planned" | "active" | "completed";
+  total_points: number;
+  completed_points: number;
+  total_cards: number;
+  completed_cards: number;
 }
 
 export interface ApiColumn {
@@ -68,6 +82,7 @@ export function apiBoardToState(api: ApiBoard): BoardData {
         due_date: c.due_date,
         story_points: c.story_points,
         assignee: c.assignee ?? null,
+        sprint_id: c.sprint_id ?? null,
         labels: c.labels ?? [],
         checklist: c.checklist ?? [],
       };
@@ -352,4 +367,53 @@ export async function addComment(cardId: string, text: string): Promise<ApiComme
 
 export async function deleteComment(cardId: string, commentId: number): Promise<void> {
   await apiFetch(`/api/board/cards/${cardNum(cardId)}/comments/${commentId}`, { method: "DELETE" });
+}
+
+// --- Sprints ---
+
+export async function listSprints(boardId?: number): Promise<ApiSprint[]> {
+  const url = boardId ? `/api/sprints?board_id=${boardId}` : "/api/sprints";
+  return (await apiFetch(url)).json();
+}
+
+export async function createSprint(
+  name: string,
+  goal: string,
+  startDate: string | null,
+  endDate: string | null,
+  boardId?: number
+): Promise<ApiSprint> {
+  const url = boardId ? `/api/sprints?board_id=${boardId}` : "/api/sprints";
+  return (
+    await apiFetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name, goal, start_date: startDate, end_date: endDate }),
+    })
+  ).json();
+}
+
+export async function updateSprint(
+  sprintId: number,
+  updates: { name?: string; goal?: string; start_date?: string | null; end_date?: string | null; status?: string }
+): Promise<ApiSprint> {
+  return (
+    await apiFetch(`/api/sprints/${sprintId}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(updates),
+    })
+  ).json();
+}
+
+export async function deleteSprint(sprintId: number): Promise<void> {
+  await apiFetch(`/api/sprints/${sprintId}`, { method: "DELETE" });
+}
+
+export async function assignCardToSprint(cardId: string, sprintId: number | null): Promise<void> {
+  await apiFetch(`/api/sprints/cards/${cardNum(cardId)}/assign`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ sprint_id: sprintId }),
+  });
 }
